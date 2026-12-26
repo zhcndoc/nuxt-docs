@@ -16,7 +16,7 @@ links:
 
 ## 用法
 
-```vue
+```vue [app/pages/index.vue]
 <script setup lang="ts">
 const { data, status, pending, error, refresh, clear } = await useAsyncData(
   'mountains',
@@ -41,7 +41,7 @@ const { data, status, pending, error, refresh, clear } = await useAsyncData(
 
 内置的 `watch` 选项允许在检测到任何更改时自动重新运行获取函数。
 
-```vue
+```vue [app/pages/index.vue]
 <script setup lang="ts">
 const page = ref(1)
 const { data: posts } = await useAsyncData(
@@ -233,11 +233,18 @@ type AsyncDataRequestStatus = 'idle' | 'pending' | 'success' | 'error'
 **getCachedData 默认值：**
 
 ```ts [Default getCachedData Implementation]
-const getDefaultCachedData = (key, nuxtApp, ctx) => nuxtApp.isHydrating
-  ? nuxtApp.payload.data[key]
-  : nuxtApp.static.data[key]
+const getDefaultCachedData = (key, nuxtApp, ctx) => {
+  if (nuxtApp.isHydrating) {
+    return Object.hasOwn(nuxtApp.payload.data, key) ? nuxtApp.payload.data[key] : undefined
+  }
+
+  if (ctx.cause === 'initial') {
+    return Object.hasOwn(nuxtApp.static.data, key) ? nuxtApp.static.data[key] : undefined
+  }
+}
 ```
-只有当 `nuxt.config` 中启用了 `experimental.payloadExtraction` 时，这才会缓存数据。
+
+只有在 `nuxt.config` 中启用 `experimental.payloadExtraction` 时，Nuxt 才会填充 `nuxtApp.static.data`。
 
 ::note
 在底层，`lazy: false` 会使用 `<Suspense>` 在数据获取完成前阻塞路由加载。为了获得更流畅的用户体验，可以考虑使用 `lazy: true` 并实现一个加载状态。
@@ -285,7 +292,7 @@ const { data: users2 } = useAsyncData('users', (_nuxtApp, { signal }) => $fetch(
 使用 `useAsyncData` 创建的带键状态，可以通过 [`useNuxtData`](/docs/api/composables/use-nuxt-data) 在 Nuxt 应用中获取。
 ::
 
-## 返回值
+## 返回值 {#return-values}
 
 这个可组合函数会返回一个可以被 `await` 的 `Promise`，这使得可以在 `<script setup>` 中直接使用 `data`（即会有值，而不是 `undefined`）。你也可以不等待返回值，直接解构出这些值，在这种情况下，在获取完成之前，`<script setup>` 中的 `data` 可能会是 `undefined`。
 
@@ -304,7 +311,7 @@ const { data: users2 } = useAsyncData('users', (_nuxtApp, { signal }) => $fetch(
 | `execute` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | `refresh` 的别名。                                                                                                                                              |
 | `error`   | `Ref<ErrorT \| undefined>`                          | 异步函数抛出错误时的错误对象。                                                                                                         |
 | `status`  | `Ref<'idle' \| 'pending' \| 'success' \| 'error'>`  | 异步函数调用的状态。可用于区分 `idle`、`pending`、`success` 和 `error`。                                                        |
-| `pending` | `Ref<boolean>`                                      | 请求进行期间为 `true`。启用 [`experimental.pendingWhenIdle`](/docs/guide/going-further/experimental-features#pendingwhenidle) 后，当 `status` 为 `idle` 且没有缓存数据时，该值也为 `true`。 |
+| `pending` | `Ref<boolean>` | 请求进行时为 `true`。 |
 | `clear`   | `() => void`                                        | 将 `data` 重置为 `undefined`（或提供了 `options.default()` 时的值），将 `error` 重置为 `undefined`，将 `status` 设为 `idle`，并取消所有待处理的调用。    |
 
 在生产中，服务器上抛出的错误既不是 HTTP 错误（例如使用 [`createError`](/docs/api/utils/create-error) 创建的错误），也不是具有响应状态的失败 `$fetch` 会作为通用 `500` 错误到达 `error`，因此其消息和数据不会发送到浏览器。

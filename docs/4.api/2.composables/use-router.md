@@ -38,18 +38,16 @@ const router = useRouter()
 - [`hasRoute()`](https://router.vuejs.org/api/interfaces/router#hasRoute-): 检查是否存在指定名称的路由。
 - [`resolve()`](https://router.vuejs.org/api/interfaces/router#resolve-): 返回一个规范化后的路由定位对象，同时包含了 `href` 属性，`href` 会包含任何已有的基础路径。
 
-```ts [示例]
+```ts [Example]
 const router = useRouter()
 
-router.addRoute({ name: 'home', path: '/home', component: Home })
-router.removeRoute('home')
 router.getRoutes()
-router.hasRoute('home')
-router.resolve({ name: 'home' })
+router.hasRoute('index')
+router.resolve({ name: 'index' })
 ```
 
 ::note
-`router.addRoute()` 会将路由详情添加到路由数组中，在构建 [Nuxt 插件](/docs/directory-structure/app/plugins) 时很有用；而 `router.push()` 则会立即触发新的导航，适用于页面、Vue 组件和组合函数。
+应用的路由表在构建时固定，因此 `addRoute()` 和 `removeRoute()` 会抛出错误。请改用 [`pages:extend`](/docs/api/advanced/hooks#nuxt-hooks-build-time) 钩子添加路由，或禁用 [`experimental.staticRoutes`](/docs/guide/going-further/experimental-features#staticroutes) 以便在运行时更改路由表。建议优先使用 `pages:extend`：在运行时更改路由表依赖 Vue Router 5。
 ::
 
 ## 基于 History API 的操作

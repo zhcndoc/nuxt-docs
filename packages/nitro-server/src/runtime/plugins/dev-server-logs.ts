@@ -15,11 +15,16 @@ import { isVNode } from 'vue'
 import { serverDiagnostics } from '../diagnostics'
 import { rootDir } from '#internal/dev-server-logs-options'
 import { appId } from '#internal/nuxt.config.mjs'
+import { revivesRegExp, shouldIgnoreDevLog } from '#internal/nuxt/host'
 
 const devReducers: Record<string, (data: any) => any> = {
   VNode: data => isVNode(data) ? { type: data.type, props: data.props } : undefined,
   URL: data => data instanceof URL ? data.toString() : undefined,
   Symbol: data => typeof data === 'symbol' ? data.description ?? '' : undefined,
+}
+
+function reduceRegExp (data: any) {
+  return Object.prototype.toString.call(data) === '[object RegExp]' ? [data.source, data.flags] : undefined
 }
 
 interface NuxtDevAsyncContext {
@@ -30,6 +35,7 @@ interface NuxtDevAsyncContext {
 function appendLogs (ctx: NuxtDevAsyncContext, bodyAppend: string[]) {
   try {
     const reducers = Object.assign(Object.create(null), devReducers, ctx.request.context?.['~payloadReducers'])
+    if (revivesRegExp) { reducers.RegExp ??= reduceRegExp }
     bodyAppend.unshift(`<script type="application/json" data-nuxt-logs="${appId}">${stringify(ctx.logs, reducers)}</script>`)
   } catch (e) {
     serverDiagnostics.NUXT_E8003({ error: e instanceof Error ? e.toString() : undefined, cause: e })
@@ -52,20 +58,22 @@ const plugin: ReturnType<typeof definePlugin> = definePlugin((nitroApp) => {
     if (!ctx) { return }
 
     const rawStack = captureRawStackTrace()
-    if (!rawStack || rawStack.includes('runtime/vite-node.mjs')) { return }
+    if (!rawStack) { return }
 
     const trace: ParsedTrace[] = []
     let filename = ''
+    let caller: string | undefined
     for (const entry of parseRawStackTrace(rawStack)) {
-      if (entry.source === import.meta.url) { continue }
+      if (entry.source === import.meta.url || CONSOLA_RE.test(entry.source)) { continue }
+      caller ??= entry.source
       if (EXCLUDE_TRACE_RE.test(entry.source)) { continue }
 
-      filename ||= entry.source.replace(withTrailingSlash(rootDir), '')
-      trace.push({
-        ...entry,
-        source: entry.source.startsWith('file://') ? entry.source.replace('file://', '') : entry.source,
-      })
+      const source = entry.source.startsWith('file://') ? entry.source.replace('file://', '') : entry.source
+      filename ||= source.replace(withTrailingSlash(rootDir), '')
+      trace.push({ ...entry, source })
     }
+
+    if (shouldIgnoreDevLog(caller, _log)) { return }
 
     const log = {
       ..._log,
@@ -108,7 +116,8 @@ const plugin: ReturnType<typeof definePlugin> = definePlugin((nitroApp) => {
 
 export default plugin
 
-const EXCLUDE_TRACE_RE = /\/node_modules\/(?:.*\/)?(?:nuxt|nuxt-nightly|nuxt-edge|nuxt3|consola|@vue)\/|core\/runtime\/nitro/
+const CONSOLA_RE = /\/node_modules\/(?:.*\/)?consola\//
+const EXCLUDE_TRACE_RE = /\/node_modules\/(?:.*\/)?(?:nuxt|nuxt-nightly|@vue)\/|\/nitro-server(?:-nightly)?\/(?:dist|src)\/runtime\//
 
 function onConsoleLog (callback: (log: LogObject) => void) {
   consola.addReporter({

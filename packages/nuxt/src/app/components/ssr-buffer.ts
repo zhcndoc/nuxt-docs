@@ -1,6 +1,5 @@
 import { ssrContextKey } from 'vue'
-import type { ComponentInternalInstance, VNode } from 'vue'
-import { ssrRenderVNode } from 'vue/server-renderer'
+import type { ComponentInternalInstance } from 'vue'
 import { isArray, isPromise, isString } from '@vue/shared'
 
 export type SSRBuffer = SSRBufferItem[] & { hasAsync?: boolean }
@@ -21,7 +20,7 @@ export function createBuffer (): { getBuffer: () => SSRBuffer, push: (item: SSRB
     push (item: SSRBufferItem) {
       const isStringItem = isString(item)
       if (appendable && isStringItem) {
-        buffer[buffer.length - 1] += item as string
+        buffer[buffer.length - 1] += item
       } else {
         buffer.push(item)
       }
@@ -59,7 +58,7 @@ export async function settleBuffer (buffer: SSRBuffer): Promise<void> {
  * @private
  */
 export function captureTeleports (vm: ComponentInternalInstance, render: () => void): { buffer: SSRBuffer, discard: () => void } {
-  const context = vm.appContext.provides[ssrContextKey as symbol] as { __teleportBuffers?: Record<string, SSRBuffer> } | undefined
+  const context = vm.appContext.provides[ssrContextKey] as { __teleportBuffers?: Record<string, SSRBuffer> } | undefined
   const lengths = new Map(Object.entries(context?.__teleportBuffers ?? {}).map(([target, items]) => [target, items.length]))
   render()
 
@@ -82,27 +81,4 @@ export function captureTeleports (vm: ComponentInternalInstance, render: () => v
       }
     },
   }
-}
-
-/**
- * Render vnodes to an SSR buffer and wait for it to settle, so that any error they throw reaches the
- * caller's `onErrorCaptured` hook (or this function's rejection) before the caller's `ssrRender` runs.
- * The caller is expected to push the returned buffer from a custom `ssrRender`.
- * @private
- */
-export async function ssrRenderSlotToBuffer (vm: ComponentInternalInstance, vnodes: VNode[] | undefined): Promise<SSRBuffer> {
-  const ssrVNodes = createBuffer()
-
-  if (vnodes) {
-    for (let i = 0; i < vnodes.length; i++) {
-      ssrRenderVNode(ssrVNodes.push, vnodes[i]!, vm)
-    }
-  }
-
-  const buffer = ssrVNodes.getBuffer()
-  if (buffer.hasAsync) {
-    await settleBuffer(buffer)
-  }
-
-  return buffer
 }

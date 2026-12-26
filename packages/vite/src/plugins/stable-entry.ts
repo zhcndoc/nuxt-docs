@@ -10,11 +10,13 @@ import { toArray } from '../utils/index.ts'
 
 export function StableEntryPlugin (nuxt: Nuxt): Plugin {
   let entryFileName: string | undefined
-  let entryChunkFileName: string | undefined
+  let appliesToClient = false
 
-  setBuildOutput('entryChunkName', async () => {
-    await waitForClientBuild(nuxt)
-    return `export const entryFileName = ${JSON.stringify(entryFileName)}`
+  // synchronous when the client build cannot produce an entry file name, so the value can be
+  // inlined before the server build has bundled
+  setBuildOutput('entryChunkName', () => {
+    const body = () => `export const entryFileName = ${JSON.stringify(entryFileName)}`
+    return appliesToClient ? waitForClientBuild(nuxt).then(body) : body()
   }, nuxt)
   addClientBuildState<string | undefined>('stable-entry', {
     save: () => entryFileName,
@@ -24,28 +26,6 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
   return {
     name: 'nuxt:stable-entry',
     apply: () => !nuxt.options.dev && nuxt.options.experimental.entryImportMap,
-    configEnvironment (name, config) {
-      if (name !== 'client' || config.build?.modulePreload === false) {
-        return
-      }
-      const modulePreload = typeof config.build?.modulePreload === 'object' ? config.build.modulePreload : {}
-      const resolveDependencies = modulePreload.resolveDependencies
-      return {
-        build: {
-          modulePreload: {
-            ...modulePreload,
-            // the entry is a static import of any chunk that would preload it, so it is
-            // already loaded. Leaving it in the list would reinject its hash into chunks
-            // whose rendered content no longer references it, so the same [hash] filename
-            // could be emitted with different content across builds
-            resolveDependencies: (filename, deps, context) => {
-              const resolved = resolveDependencies ? resolveDependencies(filename, deps, context) : deps
-              return entryChunkFileName ? resolved.filter(dep => dep !== entryChunkFileName) : resolved
-            },
-          },
-        },
-      }
-    },
     applyToEnvironment (environment) {
       if (environment.name !== 'client') {
         return false
@@ -57,34 +37,47 @@ export function StableEntryPlugin (nuxt: Nuxt): Plugin {
         }
       }
       // only apply plugin if the entry file name is hashed
-      return toArray(environment.config.build.rolldownOptions?.output)
+      const hashed = toArray(environment.config.build.rolldownOptions?.output)
         .some(output => typeof output?.entryFileNames === 'string' && output?.entryFileNames.includes('[hash]'))
+      appliesToClient ||= hashed
+      return hashed
     },
-    renderChunk (code, chunk, _options, meta) {
+    renderChunk (code, chunk, outputOptions, meta) {
       const entry = Object.values(meta.chunks).find(chunk => chunk.isEntry && chunk.name === 'entry')?.fileName
       if (!entry || !chunk.imports.includes(entry)) {
         return
       }
 
       const filename = new RegExp(`(?<=['"])[\\./]*${escapeStringRegexp(basename(entry))}`, 'g')
-      const s = rolldownString(code, chunk.fileName)
+      if (!outputOptions?.sourcemap) {
+        const next = code.replaceAll(filename, '#entry')
+        return next === code ? undefined : { code: next, map: null }
+      }
+      const s = rolldownString(code, chunk.fileName, meta)
       s.replaceAll(filename, '#entry')
 
-      return generateTransform(s, chunk.fileName)
+      return s.hasChanged() ? generateTransform(s, chunk.fileName) : undefined
     },
+    // Preload lists are written after hashing, so the hash has to identify their format:
+    // removing or changing this value reuses filenames that may be cached with other content.
+    augmentChunkHash: chunk => chunk.dynamicImports.length ? 'preload-without-entry' : undefined,
     generateBundle: {
       order: 'pre',
       handler (_options, bundle) {
-        entryChunkFileName = Object.values(bundle).find(chunk => chunk.type === 'chunk' && chunk.isEntry && chunk.name === 'entry')?.fileName
+        const entry = Object.values(bundle).find(chunk => chunk.type === 'chunk' && chunk.isEntry && chunk.name === 'entry')?.fileName
+        const prefix = withoutLeadingSlash(nuxt.options.app.buildAssetsDir)
+        entryFileName = entry?.startsWith(prefix) ? entry.slice(prefix.length) : entry
+        if (!entry) {
+          return
+        }
+        // Detach the entry from chunks before Vite walks `chunk.imports` for preload lists.
+        // HTML entry chunks keep it so Vite emits their script and stylesheet tags.
+        for (const chunk of Object.values(bundle)) {
+          if (chunk.type === 'chunk' && chunk.fileName !== entry && !(chunk.isEntry && chunk.facadeModuleId?.endsWith('.html')) && chunk.imports.includes(entry)) {
+            chunk.imports = chunk.imports.filter(fileName => fileName !== entry)
+          }
+        }
       },
-    },
-    writeBundle () {
-      let entry = entryChunkFileName
-      const prefix = withoutLeadingSlash(nuxt.options.app.buildAssetsDir)
-      if (entry?.startsWith(prefix)) {
-        entry = entry.slice(prefix.length)
-      }
-      entryFileName = entry
     },
   }
 }

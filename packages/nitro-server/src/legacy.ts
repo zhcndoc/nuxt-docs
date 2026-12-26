@@ -2,7 +2,6 @@ import { join } from 'pathe'
 import { build, copyPublicAssets, createDevServer, prepare, prerender } from 'nitro/builder'
 import type { Nitro } from 'nitro/types'
 import type { Nuxt } from '@nuxt/schema'
-import { logger } from '@nuxt/kit'
 import { startBuildEnvironment } from '@nuxt/kit/internal'
 import { defineEventHandler, dynamicEventHandler, handleCors } from 'nitro/h3'
 
@@ -12,8 +11,8 @@ export function setupLegacyDevAndBuild (nuxt: Nuxt & { _nitro?: Nitro }, nitro: 
   const devMiddlewareHandler = dynamicEventHandler()
   nitro.options.devHandlers.unshift({ route: '', handler: devMiddlewareHandler })
 
-  // Copy public assets after prerender so app manifest can be present
   if (!nuxt.options.dev) {
+    nitro.hooks.hook('prerender:init', () => copyPublicAssets(nitro))
     nitro.hooks.hook('build:config', async (nitro) => {
       await copyPublicAssets(nitro)
       await nuxt.callHook('nitro:build:public-assets', nitro)
@@ -78,16 +77,11 @@ export function setupLegacyDevAndBuild (nuxt: Nuxt & { _nitro?: Nitro }, nitro: 
 
       await prerender(nitro)
 
-      logger.restoreAll()
-      try {
-        const report = nitro.options.static
-          ? undefined
-          : await startBuildEnvironment({ name: 'nitro', consumer: 'server', builder: nitro.options.builder || 'nitro' }, nuxt)
-        await build(nitro)
-        await report?.done(nitro.options.output.serverDir)
-      } finally {
-        logger.wrapAll()
-      }
+      const report = nitro.options.static
+        ? undefined
+        : await startBuildEnvironment({ name: 'nitro', consumer: 'server', builder: nitro.options.builder || 'nitro' }, nuxt)
+      await build(nitro)
+      await report?.done(nitro.options.output.serverDir)
 
       if (nitro.options.static) {
         await linkStaticDist(nuxt.options.rootDir, nitro.options.output.publicDir)

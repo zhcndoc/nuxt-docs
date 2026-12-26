@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { HTTPError } from 'h3'
 import { NUXT_ERROR_SIGNATURE, NuxtError, createError, createErrorFromThrown, isNuxtError } from '#app/composables/error'
 import { reducers } from '#app/plugins/revive-payload.server'
-import { decodeSSRError, describeError, encodeSSRError, NUXT_ERROR_SIGNATURE as rendererSignature, stringifyErrorData } from '../src/runtime/server/renderer/error'
+import { decodeSSRError, describeError, encodeSSRError, NUXT_ERROR_SIGNATURE as rendererSignature } from '../src/runtime/server/renderer/error'
 
 const reduceNuxtError = reducers.find(([name]) => name === 'NuxtError')![1]
 
@@ -59,8 +59,8 @@ describe('NuxtError / h3 interop', () => {
   })
 
   it('should fall back to a 500 status for a non-numeric status', () => {
-    expect(new HTTPError({ statusCode: 'abc' as unknown as number }).status).toBe(500)
-    expect(createError({ statusCode: 'abc' as unknown as number }).status).toBe(500)
+    expect(new HTTPError({ status: 'abc' as unknown as number }).status).toBe(500)
+    expect(createError({ status: 'abc' as unknown as number }).status).toBe(500)
   })
 
   it('should normalise headers', () => {
@@ -206,17 +206,22 @@ describe('ssr error encoding', () => {
   })
 })
 
-describe('experimental.parseErrorData compatibility', () => {
-  it('should stringify structured `data` and leave everything else alone', () => {
-    expect(stringifyErrorData({ reason: 'missing' })).toBe('{"reason":"missing"}')
-    expect(stringifyErrorData([1, 2])).toBe('[1,2]')
-    expect(stringifyErrorData('plain')).toBe('plain')
-    expect(stringifyErrorData(undefined)).toBeUndefined()
+describe('decodeSSRError', () => {
+  it('should drop `__proto__` keys, which the payload cannot serialise', () => {
+    const error = decodeSSRError('{"status":404,"data":{"__proto__":{"a":1},"nested":[{"__proto__":{"a":1},"id":1}]}}')!
+    expect(JSON.stringify(error.data)).toBe('{"nested":[{"id":1}]}')
+    expect((error.data as { a?: number }).a).toBeUndefined()
   })
 
   it('should not touch `data` when decoding', () => {
     const encoded = JSON.stringify({ status: 500, data: { reason: 'missing' } })
 
     expect(decodeSSRError(encoded)!.data).toEqual({ reason: 'missing' })
+  })
+
+  it('should carry the deprecated status names through decoding', () => {
+    const encoded = JSON.stringify({ status: 404, statusText: 'Not Found', message: 'missing', url: '/' })
+
+    expect(decodeSSRError(encoded)).toMatchObject({ status: 404, statusCode: 404, statusText: 'Not Found', statusMessage: 'Not Found' })
   })
 })

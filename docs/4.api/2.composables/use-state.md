@@ -44,8 +44,22 @@ export function useState<T> (key: string, init?: () => T | Ref<T>): Ref<T>
 ```
 
 - `key`：一个唯一键，确保数据获取在多个请求之间能够正确去重。如果你未提供键，则会为你生成一个与 [`useState`](/docs/api/composables/use-state) 实例所在文件和行号唯一对应的键。
-- `init`：当状态尚未初始化时，用于提供初始值的函数。此函数也可以返回一个 `Ref`。
+- `init`：状态尚未初始化时为其提供初始值的函数。此函数还可以返回 `Ref`。由于不会克隆该值，请在每次调用时返回新对象。
 - `T`：（仅 TypeScript）指定状态的类型
+
+::warning
+`useState` 直接使用 `init` 返回的值，不会克隆它（包括 [`clearNuxtState`](/docs/api/utils/clear-nuxt-state) 重置状态时）。存储对象或数组时，每次调用都要返回新实例，包括其中的嵌套对象，不要返回共享常量：在服务端，修改共享对象会将一次请求的更改带到下一次请求中。
+
+```ts
+const defaults = { theme: 'light' }
+
+// Shared across requests on the server
+useState('settings', () => defaults)
+
+// A new object on each call
+useState('preferences', () => ({ theme: 'light' }))
+```
+::
 
 ## 故障排除
 

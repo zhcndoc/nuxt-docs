@@ -19,6 +19,10 @@ links:
 
 当我们知道浏览器中已设置新的 cookie 值时，这对于更新 `useCookie` 的 ref 很有用。
 
+::tip
+:badge[v5.0]{color="info" size="xs" class="align-middle"} 使用 `$cookie.set()` 或 `$cookie.remove()` 修改当前文档可见的 Cookie 时，会同时更新已有的 `useCookie` ref，因此只有在 Nuxt 之外修改了 Cookie（例如通过 `Set-Cookie` 响应头）时才需要使用 `refreshCookie`。`$cookie.get()` 可以直接读取当前 Cookie 值，无需刷新。
+::
+
 ## 用法
 
 ```vue [app/app.vue]

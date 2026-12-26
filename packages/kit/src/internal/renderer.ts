@@ -1,9 +1,13 @@
 import { resolveModulePath } from 'exsolve'
 import type { Nuxt, NuxtBuildOutputs } from '@nuxt/schema'
 
+import { isNuxtMajorVersion } from '../compatibility.ts'
 import { useNuxt } from '../context.ts'
 import { resolveAlias } from '../resolve.ts'
 import { directoryToURL } from './esm.ts'
+import { compileCsp } from './csp.ts'
+import { getServerAppHead } from './head.ts'
+import { resolveSourceDateEpoch } from './runtime-config.ts'
 import { useServerBuild } from './server-build.ts'
 
 // This surface is experimental for as long as `NuxtServerBuild` is, and will change without
@@ -48,12 +52,14 @@ export type RendererConfigName =
   | 'NUXT_NO_SSR'
   | 'NUXT_PRERENDER_ERROR_PAGES'
   | 'NUXT_PRERENDER_NO_SSR_ROUTES'
+  | 'NUXT_SOURCE_DATE_EPOCH'
   | 'NUXT_EARLY_HINTS'
   | 'NUXT_NO_SCRIPTS'
   | 'NUXT_HAS_NO_SCRIPTS_ROUTES'
   | 'NUXT_NO_SCRIPTS_PROD'
   | 'NUXT_INLINE_STYLES'
   | 'NUXT_VIEW_TRANSITIONS'
+  | 'NUXT_SPECULATION_RULES'
   | 'NUXT_NO_SCRIPTS_PATTERNS'
   | 'NUXT_PAGE_PATTERNS'
   | 'NUXT_EARLY_404'
@@ -68,6 +74,8 @@ export type RendererConfigName =
   | 'NUXT_SSR_STREAMING'
   | 'NUXT_SSR_STREAMING_BOT_RE'
   | 'NUXT_DEFER_PREFETCH_HINTS'
+  | 'NUXT_CSP'
+  | 'NUXT_CSP_POLICY'
   | 'appHead'
   | 'appRootTag'
   | 'appRootAttrs'
@@ -81,6 +89,8 @@ export type RendererConfigName =
   | 'multiApp'
   | 'componentIslands'
   | 'componentIslandsActive'
+  | 'islandTeleports'
+  | 'islandInProcess'
   | 'tracingChannelNuxt'
 
 export interface RendererConfigOptions {
@@ -94,6 +104,15 @@ export interface RendererConfigOptions {
   prelude?: string
 }
 
+/** The value of an override that is a string literal, rather than another expression. */
+function parseStringLiteral (expression = '""'): string | undefined {
+  try {
+    return String(JSON.parse(expression))
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Generate the body of the `nuxt/internal/renderer-config` module the SSR renderer imports its
  * build-time configuration from.
@@ -105,31 +124,36 @@ export interface RendererConfigOptions {
  */
 export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nuxt = useNuxt()): string {
   const app = nuxt.options.app
+  const csp = compileCsp(nuxt, parseStringLiteral(options.overrides?.spaTemplate))
   const noScripts = nuxt.options.features.noScripts
   const payloadExtraction = nuxt.options.experimental.payloadExtraction
   const streaming = nuxt.options.experimental.ssrStreaming
   const streamingEnabled = typeof streaming === 'object' && !!streaming.enabled
 
   // deprecated or absent depending on the Nuxt version
-  const { parseErrorData, renderJsonPayloads } = nuxt.options.experimental as { parseErrorData?: boolean, renderJsonPayloads?: boolean }
+  const { inlineErrorRendering, parseErrorData, renderJsonPayloads } = nuxt.options.experimental as { inlineErrorRendering?: boolean, parseErrorData?: boolean, renderJsonPayloads?: boolean }
 
-  const values: Record<Exclude<RendererConfigName, 'NUXT_JSON_PAYLOADS'>, string> & { NUXT_JSON_PAYLOADS?: string } = {
+  type HostRendererConfigName = 'NUXT_JSON_PAYLOADS' | 'PARSE_ERROR_DATA'
+  const values: Record<Exclude<RendererConfigName, HostRendererConfigName>, string> & Partial<Record<HostRendererConfigName, string>> = {
     NUXT_NO_SSR: String(nuxt.options.ssr === false),
     NUXT_PRERENDER_ERROR_PAGES: '[]',
     NUXT_PRERENDER_NO_SSR_ROUTES: '[]',
+    NUXT_SOURCE_DATE_EPOCH: String(resolveSourceDateEpoch()),
     NUXT_EARLY_HINTS: String(nuxt.options.experimental.writeEarlyHints !== false),
     NUXT_NO_SCRIPTS: String(noScripts === 'all' || (!!noScripts && !nuxt.options.dev)),
     NUXT_HAS_NO_SCRIPTS_ROUTES: 'false',
     NUXT_NO_SCRIPTS_PROD: String(noScripts === 'production'),
     NUXT_INLINE_STYLES: String(!!nuxt.options.features.inlineStyles),
     NUXT_VIEW_TRANSITIONS: String(!!(app.viewTransition && typeof app.viewTransition === 'object' && app.viewTransition.enabled)),
+    NUXT_SPECULATION_RULES: String(nuxt.options.experimental.speculationRules !== false),
     NUXT_NO_SCRIPTS_PATTERNS: '[]',
     NUXT_PAGE_PATTERNS: '[]',
     NUXT_EARLY_404: 'false',
     NUXT_PAGE_MATCHER: 'undefined',
     NUXT_SPA_PAGE_MATCHER: 'undefined',
-    NUXT_INLINE_ERROR_RENDERING: String(!!nuxt.options.experimental.inlineErrorRendering),
-    PARSE_ERROR_DATA: String(!!parseErrorData),
+    // `inlineErrorRendering` is only in the schema of a Nuxt 4 host
+    NUXT_INLINE_ERROR_RENDERING: String(isNuxtMajorVersion(4, nuxt) ? inlineErrorRendering !== false : true),
+    ...parseErrorData === undefined ? {} : { PARSE_ERROR_DATA: String(!!parseErrorData) },
     ...renderJsonPayloads === undefined ? {} : { NUXT_JSON_PAYLOADS: String(!!renderJsonPayloads) },
     NUXT_PAYLOAD_EXTRACTION: String(payloadExtraction !== false),
     NUXT_PAYLOAD_INLINE: String(payloadExtraction !== true),
@@ -137,7 +161,9 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
     NUXT_SSR_STREAMING: String(streamingEnabled),
     NUXT_SSR_STREAMING_BOT_RE: streamingEnabled && streaming.botRegex instanceof RegExp ? String(streaming.botRegex) : '/^$/',
     NUXT_DEFER_PREFETCH_HINTS: String(!!nuxt.options.experimental.deferPrefetchHints),
-    appHead: JSON.stringify(app.head),
+    NUXT_CSP: String(!!csp),
+    NUXT_CSP_POLICY: JSON.stringify(csp) ?? 'undefined',
+    appHead: JSON.stringify(getServerAppHead(nuxt)),
     appRootTag: JSON.stringify(app.rootTag),
     appRootAttrs: JSON.stringify(app.rootAttrs),
     appTeleportTag: JSON.stringify(app.teleportTag),
@@ -150,6 +176,8 @@ export function getRendererConfig (options: RendererConfigOptions = {}, nuxt: Nu
     multiApp: String(!!nuxt.options.future.multiApp),
     componentIslands: 'false',
     componentIslandsActive: 'false',
+    islandTeleports: 'false',
+    islandInProcess: 'false',
     tracingChannelNuxt: String(!!(nuxt.options.tracingChannel && typeof nuxt.options.tracingChannel === 'object' && nuxt.options.tracingChannel.nuxt)),
   }
 
@@ -235,9 +263,10 @@ export interface NuxtServerRuntime {
   /** See {@link SERVER_RUNTIME_VERSION}. */
   version: number
   /**
-   * Modules the renderer imports and the builder must resolve, keyed by specifier. A builder
-   * registers each one however its bundler prefers (a virtual module, an alias, a file it
-   * writes) without knowing what any of them mean.
+   * Modules the builder must resolve, keyed by specifier: those the renderer imports, and
+   * those registered with `addServerTemplate()`. A builder registers each one however its
+   * bundler prefers (a virtual module, an alias, a file it writes) without knowing what any
+   * of them mean.
    */
   modules: Record<string, NuxtServerRuntimeModule>
   /**
@@ -263,8 +292,8 @@ export interface ServerRuntimeOptions extends Omit<RendererConfigOptions, 'overr
 
 /**
  * Everything core provides for a server builder to stand up the SSR renderer with: the
- * modules the renderer imports, the defines it must be compiled with, and the specifier
- * its server entry creates the renderer from.
+ * modules the renderer imports and those registered with `addServerTemplate()`, the defines
+ * it must be compiled with, and the specifier its server entry creates the renderer from.
  *
  * Core owns the set of modules, so a builder that iterates them keeps working when the set
  * changes; {@link SERVER_RUNTIME_VERSION} is what tells it when it cannot.
@@ -293,6 +322,10 @@ export function getServerRuntime (options: ServerRuntimeOptions = {}, nuxt: Nuxt
   modules[DEV_ERROR_SPECIFIER] = { code: () => nuxt.options.dev ? `export * from ${JSON.stringify(resolveNuxtModule(DEV_ERROR_SPECIFIER, nuxt))}` : 'export {}' }
   modules[SERVER_RUNTIME_CONFIG_SPECIFIER] = { code: () => `export { useRuntimeConfig } from ${JSON.stringify(useServerBuild(nuxt).runtime.runtimeConfig)}` }
   modules[RENDERER_PLUGINS_SPECIFIER] = { code: () => getRendererPlugins(nuxt) }
+
+  for (const [specifier, template] of Object.entries(nuxt.options._serverTemplates || {})) {
+    modules[specifier] = { code: () => typeof template === 'function' ? template() : template }
+  }
 
   return {
     version: SERVER_RUNTIME_VERSION,

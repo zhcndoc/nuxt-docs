@@ -1,5 +1,5 @@
-import type { SerializableHead } from '@unhead/vue/types'
-import type { CreateServerHeadOptions } from '@unhead/vue/server'
+import type { CreateServerHeadOptions, SerializableHead } from 'unhead/types'
+import type { CompiledCSP } from '@nuxt/schema'
 
 /**
  * Build-time configuration for the SSR renderer, provided by the configured
@@ -16,6 +16,8 @@ export const NUXT_NO_SSR: boolean = false
 export const NUXT_PRERENDER_ERROR_PAGES: number[] = []
 /** Prerendered routes written out as an empty SPA shell. */
 export const NUXT_PRERENDER_NO_SSR_ROUTES: string[] = []
+/** The `SOURCE_DATE_EPOCH` of the build in milliseconds, which replaces the current time in prerendered payloads. */
+export const NUXT_SOURCE_DATE_EPOCH: number | undefined = undefined
 /** Whether to send `103 Early Hints`. */
 export const NUXT_EARLY_HINTS: boolean = false
 /** Whether every route is served without scripts. */
@@ -28,6 +30,8 @@ export const NUXT_NO_SCRIPTS_PROD: boolean = false
 export const NUXT_INLINE_STYLES: boolean = false
 /** Whether cross-document view transitions are enabled. */
 export const NUXT_VIEW_TRANSITIONS: boolean = false
+/** Whether the speculation rules tag for `noScripts` routes is emitted. */
+export const NUXT_SPECULATION_RULES: boolean = true
 /** `href_matches` patterns for routes served without scripts. */
 export const NUXT_NO_SCRIPTS_PATTERNS: string[] = []
 /** `href_matches` patterns for every page route. */
@@ -40,8 +44,6 @@ export const NUXT_PAGE_MATCHER: ((method: string, path: string) => unknown) | un
 export const NUXT_SPA_PAGE_MATCHER: ((method: string, path: string) => { data: string[] } | undefined) | undefined = undefined
 /** Whether the renderer renders the error page itself, rather than the server runtime doing it. */
 export const NUXT_INLINE_ERROR_RENDERING: boolean = false
-/** Whether `error.data` reaches the error page stringified. */
-export const PARSE_ERROR_DATA: boolean = true
 /** Whether payloads are extracted into `_payload.json` when prerendering. */
 export const NUXT_PAYLOAD_EXTRACTION: boolean = false
 /** Whether the full payload is inlined into the document. */
@@ -54,13 +56,17 @@ export const NUXT_SSR_STREAMING: boolean = false
 export const NUXT_SSR_STREAMING_BOT_RE: RegExp = /^$/
 /** Whether prefetch hints are rendered inert and activated by the client once the app is ready. */
 export const NUXT_DEFER_PREFETCH_HINTS: boolean = true
+/** Whether built-in Content Security Policy support is enabled. */
+export const NUXT_CSP: boolean = false
+/** The compiled CSP policies, when CSP is enabled. */
+export const NUXT_CSP_POLICY: CompiledCSP | undefined = undefined
 
 /** Head entries configured in `app.head`. */
 export const appHead: SerializableHead = {}
 export const appRootTag: string = 'div'
-export const appRootAttrs: Record<string, string> = { id: '__nuxt' }
+export const appRootAttrs: Record<string, string | false> = { id: '__nuxt' }
 export const appTeleportTag: string = 'div'
-export const appTeleportAttrs: Record<string, string> = { id: 'teleports' }
+export const appTeleportAttrs: Record<string, string | false> = { id: 'teleports' }
 export const appSpaLoaderTag: string = 'div'
 export const appSpaLoaderAttrs: Record<string, string> = { id: '__nuxt-loader' }
 export const spaLoadingTemplateOutside: boolean = false
@@ -72,6 +78,10 @@ export const multiApp: boolean = false
 export const componentIslands: boolean = false
 /** Whether the app actually renders islands (server components or server pages). */
 export const componentIslandsActive: boolean = false
+/** Whether islands use legacy `<Teleport>` relocation during SSR. */
+export const islandTeleports: boolean = false
+/** Whether SSR page renders can execute local islands in process without bypassing route rules or middleware. */
+export const islandInProcess: boolean = false
 /** Whether Nuxt-owned `diagnostics_channel` tracing is enabled. */
 export const tracingChannelNuxt: boolean = false
 

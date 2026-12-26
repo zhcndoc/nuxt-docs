@@ -8,7 +8,7 @@ links:
     size: xs
 ---
 
-你可以使用此函数创建一个带有额外元数据的错误对象。它可在应用的 Vue 和 Nitro 部分使用，通常用于抛出错误。
+你可以使用此函数创建带有额外元数据的错误对象。它在 Vue 应用和服务端代码中都可用，所创建的错误对象用于抛出。在服务端代码中，请从 `nuxt/server` 导入它（见[服务端错误](/docs/api/server/errors)）。
 
 ## 参数
 
@@ -53,21 +53,27 @@ try {
 
 在开发环境中，错误原因链会通过错误对象的 `cause` 属性暴露给你的[错误页面](/docs/getting-started/error-handling#error-page)，并序列化为 `{ name, message, stack, cause }`（原始类型的原因会按原样传递；其他值则会被省略）。在生产环境中，原因永远不会包含在错误响应或错误页面负载中。
 
-## 在 API 路由中
+## 在服务端代码中
 
-在服务器 API 路由中使用 `createError` 来触发错误处理。
+在服务端代码中，从 `nuxt/server` 导入 `createError`，并在处理程序中抛出它创建的错误。发送错误响应时将使用错误的 `status`、`statusText` 和 `headers`。
 
 ### 示例
 
 ```ts [server/api/error.ts]
-export default eventHandler(() => {
+import { createError, defineHandler } from 'nuxt/server'
+
+export default defineHandler(() => {
   throw createError({
     status: 404,
-    statusText: '页面未找到',
+    statusText: 'Page Not Found',
   })
 })
 ```
 
-在 API 路由中，建议通过传入一个带有简短 `statusText` 的对象来使用 `createError`，因为它可以在客户端访问。否则，在 API 路由中传递给 `createError` 的 `message` 不会传播到客户端。或者，你也可以使用 `data` 属性将数据传回客户端。在使用 `useFetch` 处理错误时，自定义数据可在 `error.value.data.data` 中获取。无论如何，都应尽量避免将动态用户输入放入消息中，以防止潜在的安全问题。
+使用 `data` 属性将数据传回客户端。使用 `useFetch` 处理错误时，可以通过 `error.value.data.data` 获取自定义数据。`data` 中的所有内容都会传到客户端。为避免潜在的安全问题，请勿在消息中放入用户动态输入的内容。
+
+::read-more{to="/docs/api/server/errors"}
+了解服务端代码中的 `createError`、`isNuxtError` 和错误类型。
+::
 
 :read-more{to="/docs/getting-started/error-handling"}

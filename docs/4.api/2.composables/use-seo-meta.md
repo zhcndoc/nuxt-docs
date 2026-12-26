@@ -76,5 +76,3 @@ useSeoMeta({
 })
 </script>
 ```
-
-之前使用的是 [`useServerSeoMeta`](/docs/api/composables/use-server-seo-meta) 可组合函数，但它已弃用，推荐使用这种方式。

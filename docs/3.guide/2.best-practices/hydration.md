@@ -8,22 +8,21 @@ description: 为什么修复水合问题很重要
 
 ## 修复它们为什么重要？
 
-水合不匹配不仅仅是警告 —— 它们表明存在严重问题，可能会破坏你的应用：
+水合不匹配可能导致应用出现故障：
 
 ### 性能影响
 
-- **增加可交互时间**：水合错误会迫使 Vue 重新渲染整个组件树，这会增加你的 Nuxt 应用变得可交互所需的时间
-- **糟糕的用户体验**：用户可能会看到内容闪烁或意外的布局位移
+- **增加可交互时间**：水合错误会迫使 Vue 重新渲染整个组件树。
+- **糟糕的用户体验**：用户可能会看到内容闪烁或意外的布局位移。
 
 ### 功能问题
 
-- **交互失效**：事件监听器可能无法正确绑定，导致按钮和表单无法使用
-- **状态不一致**：应用状态可能在用户看到的内容和应用认为已渲染的内容之间不同步
-- **SEO 问题**：搜索引擎可能会索引与用户实际看到的不同的内容
+- **交互失效**：事件监听器可能无法正确绑定，导致按钮和表单无法使用。
+- **状态不一致**：应用状态可能与用户在屏幕上看到的内容不一致。
+- **SEO 问题**：搜索引擎索引的内容可能与用户实际看到的内容不同。
 
 ## 如何检测它们
 
-## 开发时控制台警告
 ### 开发时控制台警告
 
 Vue 会在开发时在浏览器控制台记录水合不匹配的警告：
@@ -32,7 +31,7 @@ Vue 会在开发时在浏览器控制台记录水合不匹配的警告：
 
 ## 常见原因
 
-## 在服务器上下文中使用仅限浏览器的 API
+### 在服务器上下文中使用仅限浏览器的 API
 
 **问题**：在服务端渲染期间使用仅浏览器可用的 API。
 
@@ -108,7 +107,7 @@ const state = useState('random', () => Math.random())
 
 ### 具有副作用的第三方库
 
-**问题**：修改 DOM 或依赖浏览器的库（这在标签管理工具中很常见）。
+**问题**：修改 DOM 或依赖浏览器的库。标签管理器经常会导致这种情况。
 
 ```html
 <script setup>
@@ -199,10 +198,12 @@ export default defineNuxtConfig({
 
 ## 总结
 
-1. **使用对 SSR 友好的组合式函数**：[`useFetch`](/docs/api/composables/use-fetch)、[`useAsyncData`](/docs/api/composables/use-async-data)、[`useState`](/docs/api/composables/use-state)
-2. **包装仅客户端代码**：对浏览器专属内容使用 [`ClientOnly`](/docs/api/components/client-only) 组件
-3. **保持数据源一致**：确保服务端和客户端使用相同的数据
-4. **避免在 setup 中产生副作用**：将依赖浏览器的代码移至 `onMounted`
+1. **使用对 SSR 友好的组合式函数**：[`useFetch`](/docs/api/composables/use-fetch)、[`useAsyncData`](/docs/api/composables/use-async-data)、[`useState`](/docs/api/composables/use-state)。
+2. **包装仅客户端代码**：对浏览器专属内容使用 [`ClientOnly`](/docs/api/components/client-only) 组件。
+3. **保持数据一致**：服务端和客户端必须使用相同的数据。
+4. **避免在 setup 中产生副作用**：将依赖浏览器的代码移至 `onMounted`。
+
+对于更复杂的场景，可以使用 [`onPrehydrate`](/docs/api/composables/on-prehydrate) 在即将开始水合前于浏览器中执行回调，或使用 [`useHydration`](/docs/api/composables/use-hydration) 在水合期间将状态从服务端传到客户端。
 
 ::tip
 你可以阅读 [Vue 关于 SSR 水合不匹配的文档](https://vue.zhcndoc.com/guide/scaling-up/ssr#hydration-mismatch) 来更好地理解水合问题。

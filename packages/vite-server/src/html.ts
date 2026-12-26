@@ -1,4 +1,8 @@
+import { getServerAppHead } from '@nuxt/kit/internal'
 import type { Nuxt } from '@nuxt/schema'
+import { TemplateParamsPlugin } from 'unhead/plugins'
+import { createHead, renderSSRHead } from 'unhead/server'
+import type { SSRHeadPayload } from 'unhead/server'
 
 const ESCAPES: Record<string, string> = {
   '&': '&amp;',
@@ -21,47 +25,30 @@ function renderAttrs (attrs: Record<string, unknown>): string {
   return rendered
 }
 
-function renderTag (tag: string, input: Record<string, unknown>): string {
-  const { innerHTML, children, textContent, ...attrs } = input
-  const content = innerHTML ?? children ?? textContent
-  const open = `<${tag}${renderAttrs(attrs)}>`
-  return VOID_TAGS.has(tag) ? open : `${open}${content ?? ''}</${tag}>`
+/**
+ * Vite adds module scripts, stylesheets and the images of `meta` tags in the document to the
+ * client build, unless they have the `vite-ignore` attribute, which it removes.
+ */
+function getDocumentHead (nuxt: Nuxt): Nuxt['options']['app']['head'] {
+  const head = getServerAppHead(nuxt)
+  const { meta = [], link = [], script = [] } = nuxt.options._serverHead || {}
+  const serverTags = new Set<unknown>([...meta, ...link, ...script])
+  const ignore = <T extends object>(tag: T): T => serverTags.has(tag) ? Object.assign({}, tag, { 'vite-ignore': true }) : tag
+  return { ...head, meta: head.meta?.map(ignore), link: head.link?.map(ignore), script: head.script?.map(ignore) }
 }
 
-const VOID_TAGS = new Set(['base', 'link', 'meta'])
-
 /**
- * Renders the head entries configured in `app.head`. Anything registered at runtime
+ * Renders the payload and the head entries configured in `app.head`. Anything registered at runtime
  * (`useHead`, `definePageMeta`) is applied by unhead once the app mounts, so it is
  * intentionally absent from the static shell.
  */
-function renderConfiguredHead (nuxt: Nuxt): string {
-  const head = nuxt.options.app.head
-  const tags: string[] = []
+function renderConfiguredHead (nuxt: Nuxt): SSRHeadPayload {
+  const head = getDocumentHead(nuxt)
+  const unhead = createHead({ disableDefaults: true, plugins: [TemplateParamsPlugin], init: [head] })
+  unhead.push({ script: [renderPayload(nuxt)] }, { tagPosition: 'bodyClose', tagPriority: 'high' })
 
-  if (head.title) {
-    tags.push(`<title>${escapeAttr(head.title)}</title>`)
-  }
-  if (head.base) {
-    tags.push(renderTag('base', head.base as unknown as Record<string, unknown>))
-  }
-  for (const meta of head.meta || []) {
-    tags.push(renderTag('meta', meta as unknown as Record<string, unknown>))
-  }
-  for (const link of head.link || []) {
-    tags.push(renderTag('link', link as unknown as Record<string, unknown>))
-  }
-  for (const style of head.style || []) {
-    tags.push(renderTag('style', style as unknown as Record<string, unknown>))
-  }
-  for (const script of head.script || []) {
-    tags.push(renderTag('script', script as unknown as Record<string, unknown>))
-  }
-  for (const noscript of head.noscript || []) {
-    tags.push(renderTag('noscript', noscript as unknown as Record<string, unknown>))
-  }
-
-  return tags.join('')
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  return renderSSRHead(unhead, nuxt.options.unhead.renderSSRHeadOptions)
 }
 
 /**
@@ -76,7 +63,7 @@ function renderPayload (nuxt: Nuxt): string {
       app: nuxt.options.runtimeConfig.app,
     },
   }
-  return `<script>window.__NUXT__=${JSON.stringify(payload).replace(/</g, '\\u003C')}</script>`
+  return `window.__NUXT__=${JSON.stringify(payload).replace(/</g, '\\u003C')}`
 }
 
 /**
@@ -89,9 +76,11 @@ function renderPayload (nuxt: Nuxt): string {
 export function renderIndexHtml (nuxt: Nuxt, entry: string, spaLoadingTemplate = ''): string {
   const app = nuxt.options.app
   const rootAttrs = renderAttrs(app.rootAttrs as Record<string, unknown>)
-  const teleportAttrs = renderAttrs(app.teleportAttrs as Record<string, unknown>)
+  const teleport = app.teleportTag && app.teleportAttrs.id
+    ? `<${app.teleportTag}${renderAttrs(app.teleportAttrs as Record<string, unknown>)}></${app.teleportTag}>`
+    : ''
 
-  const head = renderConfiguredHead(nuxt)
+  const { headTags, bodyTags, bodyTagsOpen, htmlAttrs, bodyAttrs } = renderConfiguredHead(nuxt)
 
   // as in the nitro renderer, `within` renders the template as the root's content: vue
   // clears it on mount, so it needs no wrapper for the client to remove
@@ -106,18 +95,19 @@ export function renderIndexHtml (nuxt: Nuxt, entry: string, spaLoadingTemplate =
   const root = nuxt.options.ssr === false ? (loaderWithinRoot ? spaLoadingTemplate : '') : '<!--ssr-outlet-->'
 
   const body = [
+    bodyTagsOpen,
     `<${app.rootTag}${rootAttrs}>${root}</${app.rootTag}>`,
     loader,
-    `<${app.teleportTag}${teleportAttrs}></${app.teleportTag}>`,
-    renderPayload(nuxt),
+    teleport,
     `<script type="module" src="${escapeAttr(entry)}"></script>`,
+    bodyTags,
   ].join('')
 
   return [
     '<!DOCTYPE html>',
-    `<html${renderAttrs(app.head.htmlAttrs as Record<string, unknown> || {})}>`,
-    `<head>${head}</head>`,
-    `<body${renderAttrs(app.head.bodyAttrs as Record<string, unknown> || {})}>${body}</body>`,
+    `<html${htmlAttrs}>`,
+    `<head>${headTags}</head>`,
+    `<body${bodyAttrs}>${body}</body>`,
     '</html>',
   ].join('')
 }

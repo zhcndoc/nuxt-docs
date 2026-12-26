@@ -87,7 +87,7 @@ await nuxtApp.callHook('my-plugin:init')
 - [`directive()`](https://vuejs.org/api/application#app-directive) - 同时传入名称字符串和指令定义时，会注册一个全局自定义指令；仅传入名称时，则会获取已注册的指令[(示例)](/docs/directory-structure/app/plugins#vue-directives)。
 - [`use()`](https://vuejs.org/api/application#app-use) - 安装一个**[Vue.js 插件](https://vuejs.org/guide/reusability/plugins)**[(示例)](/docs/directory-structure/app/plugins#vue-plugins)。
 
-:read-more{icon="i-simple-icons-vuedotjs" to="https://vue.zhcndoc.com/api/application.html#application-api"}
+:read-more{icon="i-simple-icons-vuedotjs" to="https://vuejs.org/api/application.html#application-api"}
 
 ### `ssrContext`
 
@@ -95,7 +95,7 @@ await nuxtApp.callHook('my-plugin:init')
 
 Nuxt 通过 `ssrContext` 暴露以下属性：
 - `url` (string) - 当前请求的 URL。
-- `event` ([h3js/h3](https://github.com/h3js/h3) 请求事件) - 访问当前路由的请求与响应。
+- `event`（[`NuxtRequestEvent`](/docs/api/server/handlers#nuxtrequestevent)）- 访问当前路由的请求和响应。需要兼容所有服务端构建器的代码应仅读取 [`RequestEvent`](/docs/api/server/handlers#requestevent) 的成员。
 - `payload` (object) - NuxtApp 的 payload 对象。
 
 ### `payload`
@@ -160,6 +160,10 @@ export default definePayloadPlugin((nuxtApp) => {
   })
 })
 ```
+
+  归约器只会接收对象和函数。请返回要发送给客户端的数据，可以是 payload 支持的任意值；也可以返回假值，让其他归约器处理该对象。
+
+  Payload 已支持的类型名称（例如 `Date`、`Map`、`RegExp` 或 `URL`）属于保留名称。
 
 ### `isHydrating`
 
@@ -263,13 +267,13 @@ Nuxt composable 的设计与 Vue Composition API 相同，因此需要类似的�
 
 #### 原生异步上下文
 
-使用一个新的实验性功能，可以通过 [Node.js 的 `AsyncLocalStorage`](https://nodejs.org/api/async_context.html#class-asynclocalstorage) 和新的 unctx 支持启用原生异步上下文支持，从而让异步上下文以“原生”方式对任何嵌套的异步 composable 可用，而无需转换或手动传递/使用带上下文的调用。
+设置 `features.asyncContext: true` 后，Nuxt 会使用 [Node.js 的 `AsyncLocalStorage`](https://nodejs.org/api/async_context.html#class-asynclocalstorage) 和 unctx 启用原生异步上下文支持，让**任意嵌套的异步组合式函数**都可以在服务端**原生**访问异步上下文，无需转换代码、手动传递上下文或显式指定上下文来调用函数。
 
 ::tip
-原生异步上下文支持目前在 Bun 和 Node 上可用。
+原生异步上下文支持需要提供 `AsyncLocalStorage` 的服务端运行时，例如 Node.js、Bun 或 Deno。在 Cloudflare Workers 上，它依赖 `nodejs_compat` 兼容性标志。Cloudflare 预设会在 Nitro 生成的 Wrangler 配置中启用它。如果你使用自己的 Wrangler 配置部署，请在其中添加该标志。
 ::
 
-:read-more{to="/docs/guide/going-further/experimental-features#asynccontext"}
+:read-more{to="/docs/guide/going-further/features#asynccontext"}
 
 ## tryUseNuxtApp :badge[v3.10]{color="info" size="xs" class="align-middle"}
 

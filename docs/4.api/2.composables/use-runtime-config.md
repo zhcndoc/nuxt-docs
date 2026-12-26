@@ -17,6 +17,8 @@ const config = useRuntimeConfig()
 ```
 
 ```ts [server/api/foo.ts]
+import { defineEventHandler, useRuntimeConfig } from 'nuxt/server'
+
 export default defineEventHandler((event) => {
   const config = useRuntimeConfig()
 })
@@ -55,14 +57,16 @@ export default defineNuxtConfig({
 要访问运行时配置，我们可以使用 `useRuntimeConfig()` 组合式函数：
 
 ```ts [server/api/test.ts]
+import { defineEventHandler, useRuntimeConfig } from 'nuxt/server'
+
 export default defineEventHandler(async (event) => {
   const config = useRuntimeConfig()
 
-  // 访问公共变量
+  // Access public variables
   const result = await $fetch(`/test`, {
     baseURL: config.public.apiBase,
     headers: {
-      // 访问私有变量（仅在服务器端可用）
+      // Access a private variable (only available on the server)
       Authorization: `Bearer ${config.apiSecret}`,
     },
   })
@@ -99,7 +103,7 @@ NUXT_API_SECRET = "123"
 
 ## `app` 命名空间
 
-Nuxt 在运行时配置中使用 `app` 命名空间，包含 `baseURL` 和 `cdnURL` 等键。你可以通过设置环境变量在运行时自定义它们的值。
+Nuxt 在运行时配置中使用 `app` 命名空间，其中包括 `baseURL` 和 `cdnURL` 等键。`cdnURL` 可以在运行时通过环境变量设置，而 `baseURL` 在构建应用时生效。
 
 ::note
 这是一个保留命名空间。你不应在 `app` 中引入额外的键。
@@ -107,9 +111,13 @@ Nuxt 在运行时配置中使用 `app` 命名空间，包含 `baseURL` 和 `cdnU
 
 ### `app.baseURL`
 
-默认情况下，`baseURL` 被设置为 `'/'`。
+默认情况下，`baseURL` 设为 `'/'`。它在构建应用时生效，因此请在 `nuxt.config` 中设置，或在构建时使用 `NUXT_APP_BASE_URL` 环境变量。
 
-但是，可以通过设置环境变量 `NUXT_APP_BASE_URL` 在运行时更新 `baseURL`。
+要改为在运行中的服务器上设置它，请启用 `experimental.runtimeBaseURL` 并使用该环境变量启动服务器：
+
+```bash
+NUXT_APP_BASE_URL=/prefix/ node .output/server/index.mjs
+```
 
 然后，你可以使用 `config.app.baseURL` 访问这个新的基 URL：
 
@@ -131,10 +139,12 @@ export default defineNuxtPlugin((NuxtApp) => {
 然后通过 `config.app.cdnURL` 访问新的 CDN URL。
 
 ```ts [server/api/foo.ts]
+import { defineEventHandler, useRuntimeConfig } from 'nuxt/server'
+
 export default defineEventHandler((event) => {
   const config = useRuntimeConfig()
 
-  // 在服务端和客户端都可访问的 cdnURL
+  // Access cdnURL universally
   const cdnURL = config.app.cdnURL
 })
 ```

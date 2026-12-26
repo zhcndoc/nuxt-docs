@@ -8,6 +8,7 @@ import type { SerializedErrorCause } from '#app/types'
 import { serverFetch } from 'nitro'
 
 import { appendVary, isJsonRequest } from 'nuxt/internal/renderer/error'
+import { keepDocumentDirectives } from 'nuxt/internal/renderer/headers'
 import { NUXT_ERROR_SIGNATURE, errorPageQuery, toJSONErrorBody } from '#internal/nuxt/host'
 import type { SSRErrorInput } from '../host/nuxt4'
 import { NUXT_INLINE_ERROR_RENDERING } from 'nuxt/internal/renderer-config'
@@ -15,8 +16,7 @@ import { withBaseURL } from '../utils/base'
 import { applyPrerenderHints } from '../utils/prerender'
 import { arrivalRequest } from '../utils/arrival-request'
 import { errorCacheControl, ruleCacheControl } from '../utils/cache-control'
-import { toLegacyError } from '../compat/error-shape'
-import { legacyCompat, legacyResponseHeaders } from '#nuxt-compat/flags'
+import { legacyCompat, legacyResponseHeaders, toLegacyError } from '#nuxt-compat/runtime'
 
 export default <NitroErrorHandler> async function errorhandler (error, event, options) {
   const response = await renderError(error, event, options)
@@ -77,7 +77,7 @@ async function renderError (...[_error, event, { defaultHandler }]: Parameters<N
     applyPrerenderHints(event as H3Event, headers)
   }
   // with inline error rendering, page errors never reach this handler
-  if (NUXT_INLINE_ERROR_RENDERING || isJsonRequest(arrivalRequest(event as H3Event) as Request, new FastURL(event.req.url).pathname) || (status === 404 && defaultRes.status === 302)) {
+  if (NUXT_INLINE_ERROR_RENDERING || isJsonRequest(arrivalRequest(event as H3Event), new FastURL(event.req.url).pathname) || (status === 404 && defaultRes.status === 302)) {
     const headerEntries = [
       new Headers(defaultRes.headers),
       ...('res' in event ? [(event.res as Response).headers.entries()] : []),
@@ -188,6 +188,11 @@ async function renderError (...[_error, event, { defaultHandler }]: Parameters<N
   mergeHeaders(headers, res.headers, setCookies, IGNORED_PAGE_HEADERS)
   if ('res' in event) {
     mergeHeaders(headers, (event as H3Event).res.headers, setCookies)
+  }
+  // the scripts of the page have the nonce or hashes of its own policy
+  for (const name of ['content-security-policy', 'content-security-policy-report-only']) {
+    const policy = res.headers.get(name)
+    if (policy) { headers.set(name, keepDocumentDirectives(policy, headers.get(name))) }
   }
 
   return new Response(html, {

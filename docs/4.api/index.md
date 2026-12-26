@@ -1,7 +1,7 @@
 ---
 title: 'Nuxt API 参考'
 titleTemplate: '%s'
-description: '探索 Nuxt 的所有内部功能：组件、组合式函数、工具、命令等。'
+description: '探索 Nuxt 的所有内部功能：组件、组合式函数、实用工具、服务端、命令等。'
 navigation: false
 surround: false
 ---
@@ -13,8 +13,11 @@ surround: false
   ::card{icon="i-lucide-arrow-left-right" title="组合式函数" to="/docs/api/composables/use-app-config"}
   了解 Nuxt 中用于数据获取、head 管理等的组合式函数。
   ::
-  ::card{icon="i-lucide-square-function" title="实用程序" to="/docs/api/utils/$fetch"}
+  ::card{icon="i-lucide-square-function" title="应用实用工具" to="/docs/api/utils/$fetch"}
 了解用于导航、错误处理等的 Nuxt 实用函数。
+  ::
+  ::card{icon="i-lucide-server" title="服务端" to="/docs/api/server/handlers"}
+  查询 `nuxt/server` 中用于处理程序、请求、响应等场景的工具函数。
   ::
   ::card{icon="i-lucide-square-terminal" title="命令" to="/docs/api/commands/add"}
   Nuxt CLI 命令列表，可用于初始化、分析、构建和预览应用程序。

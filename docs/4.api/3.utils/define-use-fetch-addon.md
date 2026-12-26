@@ -148,7 +148,7 @@ const scoped = defineUseFetchAddon({
 请在 `key` 之前声明 `setup`。TypeScript 会根据 `setup` 参数注解推断自定义选项，而如果 `key` 解析器写在一个返回扩展函数的 `setup` 之前，就会先对 `key` 进行检查，并将其类型设为空选项。
 ::
 
-## 包装 `then`、`catch` 和 `finally`
+## 包装 `then`、`catch` 和 `finally` {#wrapping-then-catch-and-finally}
 
 作为一种高级逃生机制，扩展对象可以包含 `then`、`catch` 或 `finally` 函数。这些函数不会合并到实例中，而是包装可等待 Promise 对应的方法，并将原始方法作为第一个参数传入。
 

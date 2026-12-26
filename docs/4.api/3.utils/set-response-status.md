@@ -10,10 +10,14 @@ links:
 
 Nuxt 提供用于一流服务器端渲染支持的 composables 和实用工具。
 
-`setResponseStatus` 用于设置响应的状态（以及可选的状态文本）。
+`setResponseStatus` 为正在渲染的页面设置响应状态码（也可设置 statusText）。
 
 ::important
 `setResponseStatus` 只能在 [Nuxt context](/docs/guide/going-further/nuxt-app#the-nuxt-context) 中调用。
+::
+
+::tip
+在服务端代码（如服务端路由）中，请改为从 `nuxt/server` 导入 [`setResponseStatus`](/docs/api/server/response#setresponsestatus)。
 ::
 
 ```ts

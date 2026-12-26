@@ -18,15 +18,17 @@ const payloadFile = '_payload.json'
 
 // Only exercise this once per environment (dev + built); the leak is builder-independent.
 await setupFixture('payload-cache-leak', runsOncePerEnvInMatrix, {
-  nuxtConfig: {
-    hooks: {
-      'modules:done' () {
-        if (!isDev) {
-          process.env.NODE_ENV = 'production'
-        }
+  ...isDev
+    ? {}
+    : {
+        nuxtConfig: {
+          hooks: {
+            'modules:done' () {
+              process.env.NODE_ENV = 'production'
+            },
+          },
+        },
       },
-    },
-  },
 })
 
 async function get (path: string, headers?: Record<string, string>) {
@@ -81,5 +83,17 @@ describe.skipIf(!runsOncePerEnvInMatrix)('payload cache cross-user / unauthentic
       expect(res.text).not.toContain(MARKER_A)
       expect(res.text).not.toContain('secret-for-userA')
     })
+  })
+})
+
+describe.skipIf(!runsOncePerEnvInMatrix)('cache: false below a wildcard swr rule', () => {
+  it.each(['/shared/account', '/shared/Account'])('does not cache %s for the next visitor', async (page) => {
+    const warm = await get(page, cookie(USER_A))
+    expect(warm.status).toBe(200)
+    expect(warm.text).toContain(MARKER_A)
+
+    const res = await get(page)
+    expect(res.status).toBe(200)
+    expect(res.text).not.toContain(MARKER_A)
   })
 })

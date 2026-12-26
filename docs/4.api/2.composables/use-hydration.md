@@ -8,24 +8,20 @@ links:
     size: xs
 ---
 
-`useHydration` 是一个内置的可组合函数，提供了一种在每次发起新的 HTTP 请求时在服务器端设置数据，并在客户端接收这些数据的方法。通过这种方式，`useHydration` 让你能够完全控制水合周期。
+`useHydration` 在服务端为每个 HTTP 请求设置数据，并在客户端还原这些数据。需要完全控制水合周期时，可以使用它。
 
 ::note
-这是一个高级的 composable，主要用于插件内，并且大多由 Nuxt 模块使用。
-::
-
-::note
-`useHydration` 旨在**确保 SSR 期间的状态同步与恢复**。如果你需要在 Nuxt 中创建 SSR 友好的全局响应式状态，建议使用 [`useState`](/docs/api/composables/use-state)。
+这是一个供插件和 Nuxt 模块在 SSR 期间同步及还原状态的高级组合式函数。如果你在应用中需要全局响应式且对 SSR 友好的状态，请改用 [`useState`](/docs/api/composables/use-state)。
 ::
 
 ## 用法
 
-服务器上 `get` 函数返回的数据会根据作为 `useHydration` 第一个参数提供的唯一键，存储在 `nuxtApp.payload` 中。在水合过程中，这些数据会在客户端被检索，从而避免重复计算或 API 调用。
+在服务端，`useHydration` 将 `get` 的结果存储在 `nuxtApp.payload` 中你提供的键下。水合期间，客户端读取该值并传给 `set`。这样可以避免重复计算或重复调用 API。
 
 ::code-group
 
 ```ts [With useHydration]
-export default defineNuxtPlugin((nuxtApp) => {
+export default defineNuxtPlugin(() => {
   const myStore = new MyStore()
 
   useHydration(
@@ -41,13 +37,13 @@ export default defineNuxtPlugin((nuxtApp) => {
   const myStore = new MyStore()
 
   if (import.meta.server) {
-    nuxt.hooks.hook('app:rendered', () => {
+    nuxtApp.hooks.hook('app:rendered', () => {
       nuxtApp.payload.myStoreState = myStore.getState()
     })
   }
 
   if (import.meta.client) {
-    nuxt.hooks.hook('app:created', () => {
+    nuxtApp.hooks.hook('app:created', () => {
       myStore.setState(nuxtApp.payload.myStoreState)
     })
   }
@@ -58,17 +54,21 @@ export default defineNuxtPlugin((nuxtApp) => {
 ## 类型
 
 ```ts [Signature]
-export function useHydration<T> (key: string, get: () => T, set: (value: T) => void): void
+export const useHydration: <K extends keyof NuxtPayload, T = NuxtPayload[K]>(key: K, get: () => T, set: (value: T) => void) => void
 ```
 
 ## 参数
 
 | 参数 | 类型 | 描述 |
 | --- | --- | --- |
-| `key` | `string` | 用于标识 Nuxt 应用程序中的数据的唯一密钥。 |
-| `get` | `() => T` | **仅在服务器上**执行的函数（在 SSR 渲染完成时调用）以设置初始值。 |
-| `set` | `(value: T) => void` | **仅在客户端**执行的函数（在创建应用程序时调用，或在稍后注册期间立即调用）以接收数据。 |
+| `key` | `K extends keyof NuxtPayload` | 用于标识 `nuxtApp.payload` 中数据的唯一键。 |
+| `get` | `() => T` | **仅在服务端**运行的函数（SSR 渲染完成后），返回要存入 payload 的值。 |
+| `set` | `(value: T) => void` | **仅在客户端**运行的函数，用于接收数据（在应用创建时运行，如果在水合期间稍后注册，则立即运行）。 |
 
 ## 返回值
 
 此可组合项不返回任何值。
+
+::read-more{to="/docs/api/composables/on-prehydrate"}
+进一步了解如何使用 `onPrehydrate` 在即将水合前于浏览器中运行回调。
+::

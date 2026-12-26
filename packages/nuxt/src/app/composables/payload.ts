@@ -1,6 +1,5 @@
 import { hasProtocol, joinURL } from 'ufo'
 import { parse, unflatten } from 'devalue'
-import { defineLink } from '@unhead/vue'
 import { onServerPrefetch, reactive } from 'vue'
 import { isInComponentSetup, tryUseNuxtApp, useNuxtApp, useRuntimeConfig } from '../nuxt'
 import type { NuxtPayload } from '../nuxt'
@@ -9,8 +8,10 @@ import { onServerPrefetch as markServerPrefetch } from './server-prefetch'
 import { useRoute } from './router'
 import { getAppManifest, getRouteRules } from './manifest'
 import { stateDiagnostics } from '../diagnostics/state'
+import { createPayloadReducer } from '../internal/payload-reducer'
 
 import { appId, appManifest, multiApp, payloadExtraction } from '#build/nuxt.config.mjs'
+import { baseURL } from '#internal/nuxt/paths'
 
 interface LoadPayloadOptions {
   fresh?: boolean
@@ -103,9 +104,8 @@ export function preloadPayload (url: string, opts: LoadPayloadOptions = {}): Pro
     const rel = detectLinkRelType()
 
     if (import.meta.server) {
-      const link = defineLink({ rel, as: 'fetch', crossorigin: 'anonymous', href: payloadURL })
-      const { useHead } = await import('./head')
-      nuxtApp.runWithContext(() => useHead({ link: [link] }))
+      const { preloadPayloadLink } = await import('../internal/preload-payload-link')
+      nuxtApp.runWithContext(() => preloadPayloadLink(payloadURL, rel))
     } else {
       const existing = preloadedPayloads.get(payloadURL)
       if (existing) { return existing }
@@ -153,7 +153,7 @@ async function _getPayloadURL (url: string, opts: LoadPayloadOptions = {}, rules
   const cached = !!rules.payload
   const hash = opts.hash || (opts.fresh || import.meta.dev ? Date.now() : cached ? undefined : config.app.buildId)
   const cdnURL = config.app.cdnURL
-  const baseOrCdnURL = cdnURL && await isPrerendered(url) ? cdnURL : config.app.baseURL
+  const baseOrCdnURL = cdnURL && await isPrerendered(url) ? cdnURL : baseURL()
   const payloadURL = joinURL(baseOrCdnURL, u.pathname, filename)
 
   if (!cached) {
@@ -170,7 +170,7 @@ async function _importPayload (payloadURL: string, cache: RequestCache, signal?:
   if (import.meta.server || !payloadExtraction) { return null }
   const priority = promoted ? 'high' : undefined
   try {
-    const res = await fetch(payloadURL, import.meta.dev ? { signal, priority } : { cache, signal, priority } as RequestInit)
+    const res = await fetch(payloadURL, import.meta.dev ? { signal, priority } : { cache, signal, priority })
     if (!res.ok) {
       if (import.meta.dev) {
         stateDiagnostics.NUXT_E7002({ url: payloadURL })
@@ -178,7 +178,7 @@ async function _importPayload (payloadURL: string, cache: RequestCache, signal?:
       return null
     }
     const text = await res.text()
-    return checkBuild ? await _parseCurrentBuildPayload(text) : await parsePayload(text)
+    return await _parsePayloadFile(text, checkBuild)
   } catch (err) {
     if (!signal?.aborted) {
       stateDiagnostics.NUXT_E7002({ url: payloadURL, cause: err })
@@ -187,15 +187,26 @@ async function _importPayload (payloadURL: string, cache: RequestCache, signal?:
   return null
 }
 
+/** The contents of a `_payload.json`, whose build id is read before anything in the payload is revived. */
+interface PayloadFile {
+  buildId: string
+  payload: any[]
+}
+
+/** The build id given to a payload with no envelope, which only older versions of Nuxt write. */
+const UNKNOWN_BUILD_ID = 'unknown'
+
 /** A payload from another build is returned as `{ buildId }`, as its types may have no reviver in this build. */
-async function _parseCurrentBuildPayload (text: string) {
-  const flat = JSON.parse(text)
-  const index = Array.isArray(flat) ? flat[0]?.buildId : undefined
-  const buildId = typeof index === 'number' ? flat[index] : undefined
-  if (typeof buildId === 'string' && isOutdatedPayload({ buildId })) {
+async function _parsePayloadFile (text: string, checkBuild?: boolean): Promise<Record<string, any>> {
+  const file: PayloadFile | unknown[] = JSON.parse(text)
+  if (Array.isArray(file)) {
+    return { buildId: UNKNOWN_BUILD_ID }
+  }
+  const { buildId, payload } = file
+  if (checkBuild && isOutdatedPayload({ buildId })) {
     return { buildId }
   }
-  return await unflatten(flat, useNuxtApp()._payloadRevivers)
+  return { ...await unflatten(payload, useNuxtApp()._payloadRevivers), buildId }
 }
 
 function _shouldLoadPrerenderedPayload (rules: Record<string, any>) {
@@ -288,11 +299,13 @@ export async function getNuxtClientPayload (): Promise<NuxtPayload | Partial<Nux
   // `prerenderedAt` is only set for build-time prerendered HTML - without it, the page
   // was rendered at runtime (`isr`/`swr`/`cache`) and the external payload must match
   // the HTML we were just served, so revalidate instead of trusting the browser cache
-  const externalData = el.dataset.src ? await _importPayload(el.dataset.src, inlineData.prerenderedAt ? 'force-cache' : 'no-cache') : undefined
+  const externalData = el.dataset.src ? await _importPayload(el.dataset.src, inlineData.prerenderedAt !== undefined ? 'force-cache' : 'no-cache') : undefined
+  // Island nonces are only trusted from the inline payload, which always comes from the render of the HTML.
+  const { islandNonces: _, ...external } = externalData ?? {}
 
   payloadCache = {
     ...inlineData,
-    ...externalData,
+    ...external,
     ...(multiApp ? window.__NUXT__?.[appId] : window.__NUXT__),
   }
 
@@ -303,12 +316,63 @@ export async function getNuxtClientPayload (): Promise<NuxtPayload | Partial<Nux
   return payloadCache
 }
 
+/** Parse the payload inlined in a document. */
 export async function parsePayload (payload: string): Promise<any> {
   return await parse(payload, useNuxtApp()._payloadRevivers)
 }
 
+/** The types devalue serialises itself, by the name it writes them under. */
+const builtInTypes = import.meta.dev
+  ? new Set([
+      'ArrayBuffer',
+      'BigInt',
+      'BigInt64Array',
+      'BigUint64Array',
+      'DataView',
+      'Date',
+      'Float16Array',
+      'Float32Array',
+      'Float64Array',
+      'Int16Array',
+      'Int32Array',
+      'Int8Array',
+      'Map',
+      'Object',
+      'RegExp',
+      'Set',
+      'Temporal.Duration',
+      'Temporal.Instant',
+      'Temporal.PlainDate',
+      'Temporal.PlainDateTime',
+      'Temporal.PlainMonthDay',
+      'Temporal.PlainTime',
+      'Temporal.PlainYearMonth',
+      'Temporal.ZonedDateTime',
+      'URL',
+      'URLSearchParams',
+      'Uint16Array',
+      'Uint32Array',
+      'Uint8Array',
+      'Uint8ClampedArray',
+      'null',
+    ])
+  : undefined
+
+const reportedTypes = import.meta.dev ? new Set<string>() : undefined
+
+function warnOnBuiltInType (name: string) {
+  if (builtInTypes!.has(name) && !reportedTypes!.has(name)) {
+    reportedTypes!.add(name)
+    stateDiagnostics.NUXT_E7013({ name })
+  }
+}
+
 /**
  * This is an experimental function for configuring passing rich data from server -> client.
+ *
+ * `reduce` is only called with objects and functions. It returns the data to send to the client, or a falsy value to leave `data` to other reducers.
+ *
+ * The names of built-in types, such as `Date` or `Map`, are reserved.
  * @since 3.4.0
  */
 export function definePayloadReducer (
@@ -316,12 +380,17 @@ export function definePayloadReducer (
   reduce: (data: any) => any,
 ): void {
   if (import.meta.server) {
-    useNuxtApp().ssrContext!['~payloadReducers'][name] = reduce
+    if (import.meta.dev) {
+      warnOnBuiltInType(name)
+    }
+    useNuxtApp().ssrContext!['~payloadReducers'][name] = createPayloadReducer(reduce)
   }
 }
 
 /**
  * This is an experimental function for configuring passing rich data from server -> client.
+ *
+ * The names of built-in types, such as `Date` or `Map`, are reserved.
  *
  * This function _must_ be called in a Nuxt plugin that is `unshift`ed to the beginning of the Nuxt plugins array.
  * @since 3.4.0
@@ -337,6 +406,9 @@ export function definePayloadReviver (
     }
   }
   if (import.meta.client) {
+    if (import.meta.dev) {
+      warnOnBuiltInType(name)
+    }
     useNuxtApp()._payloadRevivers[name] = revive
   }
 }

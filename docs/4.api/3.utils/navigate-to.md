@@ -17,7 +17,7 @@ links:
 ::
 
 ::note
-`navigateTo` 不能在 Nitro 路由中使用。要在 Nitro 路由中执行服务器端重定向，请改用 [`sendRedirect`](https://h3.zhcndoc.com/utils/response#redirectlocation-status-statustext)。
+`navigateTo` 不能在服务端路由中使用。要从服务端路由重定向，请返回 `nuxt/server` 中 [`sendRedirect`](/docs/api/server/response#sendredirect) 的调用结果，它会设置重定向状态码并返回要发送的响应体。
 ::
 
 ### 在 Vue 组件内
@@ -107,6 +107,7 @@ await navigateTo('https://nuxt.com', {
 <script setup lang="ts">
 // will open 'https://nuxt.com' in a new tab
 await navigateTo('https://nuxt.com', {
+  external: true,
   open: {
     target: '_blank',
     windowFeatures: {
@@ -204,7 +205,7 @@ await navigateTo({ name: 'product', params: { id: 1 } })
 - `open`
 
   - **类型**：`OpenOptions`
-  - 允许使用窗口的 [打开（）](https://developer.mozilla.org/en-US/docs/Web/API/Window/open) 方法导航到 URL。仅客户端支持；在服务器上，`navigateTo` 和 `open` 是无操作，但脚本协议 URL 仍被拒绝。
+  - 允许使用窗口的 [open()](https://developer.mozilla.org/en-US/docs/Web/API/Window/open) 方法导航到该 URL。此功能仅在客户端受支持；在服务端，带 `open` 的 `navigateTo` 不会执行任何操作，但仍会拒绝使用脚本协议的 URL。和普通导航一样，打开外部 URL 需要设置 `external: true`。
 
     一个接受以下属性的对象：
 
@@ -222,7 +223,7 @@ await navigateTo({ name: 'product', params: { id: 1 } })
     - 一个接受以下属性的对象：
 
       | 属性 | 类型    | 描述 |
-      |------|---------|------|
+      |---------------------------|-----------|------------------------------------------------------------------------------------------------|
       | `popup`  | `boolean` | 请求一个最小化的弹出窗口而不是新标签页，窗口的 UI 特性由浏览器决定。 |
       | `width` 或 `innerWidth`  | `number`  | 指定内容区域的宽度（最小 100 像素），包括滚动条。 |
       | `height` 或 `innerHeight` | `number`  | 指定内容区域的高度（最小 100 像素），包括滚动条。 |

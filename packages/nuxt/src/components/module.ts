@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { isAbsolute, join, normalize, relative, resolve } from 'pathe'
 import { addBuildPlugin, addImportsSources, addPluginTemplate, addTemplate, addTypeTemplate, addVitePlugin, defineNuxtModule, findPath, getLayerDirectories, isIgnored, resolveAlias } from '@nuxt/kit'
-import { componentDiagnostics, waitForClientBuild } from '@nuxt/kit/internal'
+import { componentDiagnostics } from '@nuxt/kit/internal'
 
 import { resolveModulePath } from 'exsolve'
 import picomatch from 'picomatch'
@@ -10,14 +10,13 @@ import { hash } from 'ohash'
 import { distDir } from '../dirs.ts'
 import { DECLARATION_EXTENSIONS, isDirectorySync, linkToAlias, logger } from '../utils.ts'
 import { lazyHydrationMacroPreset } from '../imports/presets.ts'
-import { componentNamesTemplate, componentsDeclarationTemplate, componentsIslandsTemplate, componentsMetadataTemplate, componentsPluginTemplate, componentsTypeTemplate } from './templates.ts'
+import { componentNamesTemplate, componentsDeclarationTemplate, componentsIslandsClientTemplate, componentsIslandsCompatTemplate, componentsIslandsTemplate, componentsMetadataTemplate, componentsPluginTemplate, componentsRawTypesTemplate, componentsTypeTemplate } from './templates.ts'
 import { scanComponents } from './scan.ts'
 import { getAppStructureVersion } from '../core/app.ts'
 import { createScanProblems } from '../core/scan-problems.ts'
 import { vitestCacheKey } from '../core/utils/index.ts'
 
 import { LoaderPlugin } from './plugins/loader.ts'
-import { ComponentsChunkPlugin, IslandsTransformPlugin } from './plugins/islands-transform.ts'
 import { TransformPlugin } from './plugins/transform.ts'
 import { TreeShakeTemplatePlugin } from './plugins/tree-shake.ts'
 import { NuxtLinkClientPlugin, NuxtLinkSsrPlugin } from './plugins/nuxt-link-ssr.ts'
@@ -29,7 +28,7 @@ import { LazyHydrationMacroTransformPlugin } from './plugins/lazy-hydration-macr
 import { ComponentWrapperPlugin } from './plugins/component-wrappers.ts'
 import { createComponentResolver } from './compiler-resolver.ts'
 import type { ComponentResolver } from './compiler-resolver.ts'
-import type { Component, ComponentsDir, ComponentsOptions, Nuxt, NuxtPage } from 'nuxt/schema'
+import type { Component, ComponentsDir, ComponentsOptions, Nuxt } from 'nuxt/schema'
 
 const isPureObjectOrString = (val: unknown): val is object | string => (!Array.isArray(val) && typeof val === 'object') || typeof val === 'string'
 const SLASH_SEPARATOR_RE = /[\\/]/
@@ -48,9 +47,6 @@ export default defineNuxtModule<ComponentsOptions>({
     name: 'nuxt:components',
     configKey: 'components',
   },
-  defaults: {
-    dirs: [],
-  },
   async setup (moduleOptions, nuxt) {
     let componentDirs: ComponentsDir[] = []
     const context = {
@@ -63,10 +59,7 @@ export default defineNuxtModule<ComponentsOptions>({
         : context.components
     }
 
-    // TODO: remove in Nuxt v5
-    if (nuxt.options.experimental.normalizeComponentNames) {
-      addBuildPlugin(ComponentNamePlugin({ getComponents }))
-    }
+    addBuildPlugin(ComponentNamePlugin({ getComponents }))
 
     // Resolve dirs
     nuxt.hook('app:resolve', async () => {
@@ -140,11 +133,14 @@ export default defineNuxtModule<ComponentsOptions>({
       ]
     })
 
+    addTemplate(componentsRawTypesTemplate)
     addTemplate(componentsDeclarationTemplate)
     addTypeTemplate(componentsTypeTemplate)
     addPluginTemplate(componentsPluginTemplate)
     addTemplate(componentNamesTemplate)
     addTemplate(componentsIslandsTemplate)
+    addTemplate(componentsIslandsClientTemplate)
+    addTemplate(componentsIslandsCompatTemplate)
 
     if (moduleOptions.generateMetadata) {
       addTemplate(componentsMetadataTemplate)
@@ -247,7 +243,9 @@ export default defineNuxtModule<ComponentsOptions>({
 
     nuxt.hook('prepare:types', ({ tsConfig }) => {
       tsConfig.compilerOptions!.paths ||= {}
-      tsConfig.compilerOptions!.paths['#components'] = [resolve(nuxt.options.buildDir, 'components')]
+      tsConfig.compilerOptions!.paths['#components'] = [resolve(nuxt.options.buildDir, 'components.ts')]
+      tsConfig.include ||= []
+      tsConfig.include.push(resolve(nuxt.options.buildDir, 'components.ts'))
     })
 
     const compilerComponentResolution = nuxt.options.experimental.compilerComponentResolution
@@ -274,7 +272,7 @@ export default defineNuxtModule<ComponentsOptions>({
       clientDelayedComponentRuntime,
       serverComponentRuntime,
       srcDir: nuxt.options.srcDir,
-      transform: typeof nuxt.options.components === 'object' && !Array.isArray(nuxt.options.components) ? nuxt.options.components.transform : undefined,
+      transform: nuxt.options.components.transform,
       experimentalComponentIslands: !!nuxt.options.experimental.componentIslands,
     }
 
@@ -360,8 +358,6 @@ export default defineNuxtModule<ComponentsOptions>({
     }
 
     if (nuxt.options.experimental.componentIslands) {
-      const selectiveClient = typeof nuxt.options.experimental.componentIslands === 'object' && nuxt.options.experimental.componentIslands.selectiveClient
-
       addVitePlugin({
         name: 'nuxt-server-component-hmr',
         handleHotUpdate (ctx) {
@@ -377,40 +373,13 @@ export default defineNuxtModule<ComponentsOptions>({
         },
       }, { server: false })
 
-      function getServerPages (): string[] {
-        const paths: string[] = []
-        function visit (pages: NuxtPage[]) {
-          for (const page of pages) {
-            if (page.mode === 'server' && page.file) {
-              paths.push(normalize(page.file))
-            }
-            if (page.children?.length) { visit(page.children) }
-          }
-        }
-        for (const app of Object.values(nuxt.apps)) {
-          if (app.pages) { visit(app.pages) }
-        }
-        return paths
-      }
-
-      addBuildPlugin(IslandsTransformPlugin({ getComponents, getServerPages, selectiveClient, nuxt }), { client: false, prepend: true })
       addBuildPlugin(RenderListPlugin(), { client: false })
-
-      if (selectiveClient && nuxt.options.builder === '@nuxt/vite-builder') {
-        addVitePlugin(() => ComponentsChunkPlugin({ dev: nuxt.options.dev, getComponents, waitForClientBuild: () => waitForClientBuild(nuxt) }))
-      } else {
-        addTemplate({
-          filename: 'component-chunk.mjs',
-          dependsOn: [],
-          getContents: () => `export default {}`,
-        })
-      }
     }
   },
 })
 
 /** Flatten the shapes `components` accepts in a layer config into directories resolved against `cwd`. */
-function normalizeDirs (dir: undefined | boolean | ComponentsOptions | ComponentsOptions['dirs'] | ComponentsOptions['dirs'][number], cwd: string, priority = 0): ComponentsDir[] {
+function normalizeDirs (dir: undefined | boolean | Partial<ComponentsOptions> | ComponentsOptions['dirs'] | ComponentsOptions['dirs'][number], cwd: string, priority = 0): ComponentsDir[] {
   if (Array.isArray(dir)) {
     return dir.flatMap(dir => normalizeDirs(dir, cwd, priority)).sort(compareDirByPathLength)
   }
@@ -429,7 +398,7 @@ function normalizeDirs (dir: undefined | boolean | ComponentsOptions | Component
   }
 
   const normalizedDirs: ComponentsDir[] = []
-  for (const d of ('dirs' in dir ? dir.dirs || [] : [dir])) {
+  for (const d of ('path' in dir ? [dir] : dir.dirs || [])) {
     const normalizedDir = typeof d === 'string' ? { path: d } : d
     if (!normalizedDir.path) {
       continue
@@ -445,20 +414,9 @@ function normalizeDirs (dir: undefined | boolean | ComponentsOptions | Component
 }
 
 function addTemplateNodeTransform (nuxt: Nuxt, resolver: ComponentResolver) {
-  const vite = nuxt.options.vite.vue ||= {}
-  vite.template ||= {}
-  vite.template.compilerOptions = withNodeTransform(vite.template.compilerOptions, resolver)
-
-  const vueLoader = nuxt.options.webpack.loaders.vue
-  vueLoader.compilerOptions = withNodeTransform(vueLoader.compilerOptions, resolver)
-
-  const rsbuildLoader = (nuxt.options.rsbuild.vue ||= {}).vueLoaderOptions ||= {}
-  rsbuildLoader.compilerOptions = withNodeTransform(rsbuildLoader.compilerOptions, resolver)
-}
-
-function withNodeTransform<T extends { nodeTransforms?: unknown[] }> (compilerOptions: T | undefined, resolver: ComponentResolver): T {
-  return {
+  const compilerOptions = nuxt.options.vue.compilerOptions
+  nuxt.options.vue.compilerOptions = {
     ...compilerOptions,
-    nodeTransforms: [...compilerOptions?.nodeTransforms || [], resolver.nodeTransform],
-  } as T
+    nodeTransforms: [...compilerOptions.nodeTransforms || [], resolver.nodeTransform],
+  }
 }

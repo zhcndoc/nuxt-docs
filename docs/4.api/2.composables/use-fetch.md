@@ -11,7 +11,7 @@ links:
 此可组合项为 [`useAsyncData`](/docs/api/composables/use-async-data) 和 [`$fetch`](/docs/api/utils/$fetch)] 提供了方便的包装。
 它自动生成请求的密钥，根据服务器路由提供请求 url 的类型提示，并推断 API 响应类型。
 
-::note  
+::note
 `useFetch` 是一个应直接在 setup 函数、插件或路由中间件中调用的可组合函数。它返回响应式的可组合对象，并负责将响应添加到 Nuxt payload 中，以便在页面从服务器到客户端传递时，页面在水合（hydrate）时无需在客户端重新获取数据。  
 ::
 
@@ -41,7 +41,7 @@ const { data, status, error, refresh, clear } = await useFetch('/api/modules', {
 请求 URL、响应，以及匹配的处理程序所验证的任何 `body`、`query` 或 `headers`，都会根据服务器提供的路由进行类型化。运行时构建的路径会解析为 `unknown`，而指定响应类型（`useFetch<Todo[]>(url)`）会覆盖 Nuxt 推断出的类型。更多信息请参阅[类型化路由](/docs/getting-started/data-fetching#typed-routes)。
 ::
 
-使用 `query` 选项可以在查询中添加搜索参数。此选项扩展自 [unjs/ofetch](https://github.com/unjs/ofetch)，并使用 [联合国联合工作组/不明飞行物](https://github.com/unjs/ufo) 创建 URL。对象会自动序列化为字符串。
+使用 `query` 选项可以向请求添加搜索参数。其作用与 [`$fetch` 的 `query` 选项](/docs/api/utils/$fetch#options)相同。
 
 ```ts [app/pages/index.vue]
 const param1 = ref('value1')
@@ -52,24 +52,23 @@ const { data, status, error, refresh } = await useFetch('/api/modules', {
 
 上述示例将生成 `https://api.nuxt.com/modules?param1=value1&param2=value2`。
 
-你也可以使用[拦截器](https://github.com/unjs/ofetch#%EF%B8%8F-interceptors)：
+你还可以使用[拦截器](/docs/api/utils/$fetch#interceptors)：
 
 ```ts [app/pages/index.vue]
 const { data, status, error, refresh, clear } = await useFetch('/api/auth/login', {
   onRequest ({ request, options }) {
-    // 设置请求头
-    // 注意：这依赖于 ofetch >= 1.4.0 - 你可能需要刷新锁文件
+    // Set the request headers
     options.headers.set('Authorization', '...')
   },
   onRequestError ({ request, options, error }) {
-    // 处理请求错误
+    // Handle the request errors
   },
   onResponse ({ request, response, options }) {
-    // 处理响应数据
+    // Process the response data
     localStorage.setItem('token', response._data.token)
   },
   onResponseError ({ request, response, options }) {
-    // 处理响应错误
+    // Handle the response errors
   },
 })
 ```
@@ -116,7 +115,7 @@ const { data } = await useFetch('/api/random', { key: 'random' })
 `useFetch` 是一个由编译器转换的保留函数名，因此你不应将自己的函数命名为 `useFetch`。若要创建具有预定义选项的自定义变体，请改用 [`createUseFetch`](/docs/api/composables/create-use-fetch)。
 ::
 
-::warning  
+::warning
 如果你发现从 `useFetch` 解构出的 `data` 变量是字符串而不是已解析的 JSON 对象，请确保你的组件没有包含像 `import { useFetch } from '@vueuse/core'` 这样的导入语句。  
 ::
 
@@ -210,7 +209,7 @@ type AsyncDataRequestStatus = 'idle' | 'pending' | 'success' | 'error'
 
 - `URL` (`string | Request | Ref<string | Request> | () => string | Request`)：要获取的 URL 或请求。可以是字符串、Request 对象、Vue ref，或返回字符串/Request 的函数。支持响应式以实现动态端点。
 
-- `options` (object)：获取请求的配置。扩展自 [unjs/ofetch](https://github.com/unjs/ofetch) 选项和 [`AsyncDataOptions`](/docs/api/composables/use-async-data#parameters)。所有选项都可以是静态值、`ref` 或 computed 值。
+- `options`（对象）：fetch 请求的配置。接受所有 [`$fetch` 选项](/docs/api/utils/$fetch#options)，例如 `retry`、`responseType` 或拦截器，以及 [`AsyncDataOptions`](/docs/api/composables/use-async-data#parameters)。所有选项都可以是静态值、`ref` 或计算值。
 
 |选项 |类型 |默认|描述 |
 |---------------------------------------------------------------------------|-------------------------------------------------------------------------|------------|------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
@@ -244,13 +243,20 @@ type AsyncDataRequestStatus = 'idle' | 'pending' | 'success' | 'error'
 **getCachedData 默认实现：**
 
 ```ts [Default getCachedData Implementation]
-const getDefaultCachedData = (key, nuxtApp, ctx) => nuxtApp.isHydrating
-  ? nuxtApp.payload.data[key]
-  : nuxtApp.static.data[key]
-```
-仅当在 `nuxt.config` 中启用 `experimental.payloadExtraction` 时，此缓存行为才生效。
+const getDefaultCachedData = (key, nuxtApp, ctx) => {
+  if (nuxtApp.isHydrating) {
+    return Object.hasOwn(nuxtApp.payload.data, key) ? nuxtApp.payload.data[key] : undefined
+  }
 
-## 返回值
+  if (ctx.cause === 'initial') {
+    return Object.hasOwn(nuxtApp.static.data, key) ? nuxtApp.static.data[key] : undefined
+  }
+}
+```
+
+只有在 `nuxt.config` 中启用 `experimental.payloadExtraction` 时，Nuxt 才会填充 `nuxtApp.static.data`。
+
+## 返回值 {#return-values}
 
 这个组合式函数返回一个可被 `await` 的 `Promise`，这使得可以在 `<script setup>` 中直接使用 `data`（也就是说，届时会有一个值，而不是 `undefined`）。你也可以不等待返回值而直接解构这些值，在这种情况下，在获取完成之前，`data` 在 `<script setup>` 中可能是 `undefined`。
 
@@ -269,7 +275,7 @@ const getDefaultCachedData = (key, nuxtApp, ctx) => nuxtApp.isHydrating
 | `execute` | `(opts?: AsyncDataExecuteOptions) => Promise<void>` | `refresh` 的别名。                                                                                                                                              |
 | `error`   | `Ref<ErrorT \| undefined>`                          | 数据获取失败时的错误对象。                                                                                                                         |
 | `status`  | `Ref<'idle' \| 'pending' \| 'success' \| 'error'>`  | 数据请求的状态。使用它可以区分 `idle`、`pending`、`success` 和 `error`。                                                                      |
-| `pending` | `Ref<boolean>`                                      | 请求进行期间为 `true`。启用 [`experimental.pendingWhenIdle`](/docs/guide/going-further/experimental-features#pendingwhenidle) 后，当 `status` 为 `idle` 且没有可用的缓存数据时，它也为 `true`。 |
+| `pending` | `Ref<boolean>` | 请求进行时为 `true`。 |
 | `clear`   | `() => void`                                        | 将 `data` 重置为 `undefined`（或在提供 `options.default()` 时重置为该值），将 `error` 重置为 `undefined`，将 `status` 设为 `idle`，并取消任何待处理的请求。 |
 
 ::tip

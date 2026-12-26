@@ -36,16 +36,19 @@ Nuxt 应用程序的根目录是包含 `nuxt.config.ts` 文件的目录。此文
 
 ## 服务器目录
 
-[`server/`](/docs/directory-structure/server) 目录包含 Nuxt 应用程序的服务器端代码。它包含以下子目录：
-- [`api/`](/docs/directory-structure/server#server-routes)：包含应用程序的 API 路由。
-- [`routes/`](/docs/directory-structure/server#server-routes)：包含应用程序的服务器路由（例如动态 `/sitemap.xml`）。
-- [`middleware/`](/docs/directory-structure/server#server-middleware)：在处理服务器路由之前运行代码
-- [`plugins/`](/docs/directory-structure/server#server-plugins)：在创建 Nuxt 服务器时使用插件等
-- [`utils/`](/docs/directory-structure/server#server-utilities)：添加可在服务器代码中使用的应用程序函数。
+[`server/`](/docs/directory-structure/server) 目录包含 Nuxt 应用的服务端代码。它包含以下子目录：
+- [`api/`](/docs/directory-structure/server/api)：包含应用的 API 路由，带有 `/api` 前缀。
+- [`routes/`](/docs/directory-structure/server/routes)：包含应用中不带前缀的服务端路由（例如生成的 `/sitemap.xml`）。
+- [`middleware/`](/docs/directory-structure/server/middleware)：在每个到达服务端路由或页面的请求被处理前运行代码。
+- [`plugins/`](/docs/directory-structure/server/plugins)：注册 Nitro 插件，在服务器启动时运行一次。
+- [`utils/`](/docs/directory-structure/server/utils)：添加会在服务端代码中自动导入的函数。
+- [`types/`](/docs/directory-structure/server/types)：添加会在服务端代码中自动导入的类型。
+- [`tasks/`](/docs/directory-structure/server/tasks)：定义按需或定时运行的 Nitro 任务。
+- [`assets/`](/docs/directory-structure/server/assets)：包含随服务器打包、服务端代码可在运行时读取的文件。
 
 ## 共享目录
 
-[`shared/`](/docs/directory-structure/shared) 目录包含 Nuxt 应用程序和 Nuxt 服务器的共享代码。这些代码可在 Vue 应用和 Nitro 服务器中使用。
+[`shared/`](/docs/directory-structure/shared) 目录存放 Vue 应用和服务端共享的代码。这些代码可以在两者中使用。
 
 ## 测试目录
 

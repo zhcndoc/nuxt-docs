@@ -1,0 +1,4 @@
+title: server
+titleTemplate: '%s - Nuxt 目录结构 - Nuxt 中文文档'
+head.title: "server/"
+icon: i-vscode-icons-folder-type-server

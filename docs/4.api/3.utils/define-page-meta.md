@@ -65,6 +65,8 @@ interface PageMeta {
 
     如果文件名无法表达更复杂的模式，你可以定义一个[自定义正则表达式](/docs/api/utils/define-page-meta#using-a-custom-regular-expression)。
 
+    请使用带引号的字符串，不要使用变量、表达式或模板字面量。路由规则、预渲染和[提前返回 404 响应](/docs/guide/going-further/experimental-features#early404)在构建应用时配置，因此无法考虑仅在运行时才能确定的值。要计算路径，请使用 [`pages:extend`](/docs/guide/recipes/custom-routing#pages-hook) 钩子。
+
   **`props`**
   
   - **类型**: [`RouteRecordRaw['props']`](https://router.vuejs.org/guide/essentials/passing-props)
@@ -75,7 +77,7 @@ interface PageMeta {
 
   - **类型**: `string | string[]`
 
-    记录的别名。允许定义额外的路径，使其行为像记录的副本。可以使用路径简写例如 `/users/:id` 和 `/u/:id`。所有 `alias` 和 `path` 值必须共享相同的参数。
+    路由记录的别名。允许定义额外路径，其行为与该记录的副本相同。可以用它定义路径简写，例如 `/users/:id` 和 `/u/:id`。所有 `alias` 和 `path` 值都必须共享相同的参数。与 `path` 一样，请仅使用带引号的字符串。
 
   **`groups`** :badge[v4.3]{color="info" size="xs" class="align-middle"}
 
@@ -151,7 +153,7 @@ interface PageMeta {
 
   - **类型**: `boolean | (to: RouteLocationNormalized, from: RouteLocationNormalized) => boolean`
 
-    告知 Nuxt 是否要在渲染页面前滚动到顶部。导航与渲染相互独立，因此即使页面不会重新渲染，滚动行为也始终会触发（例如，使用固定的 [`key`](/docs/api/utils/define-page-meta#key) 时）。在这种情况下，设置 `scrollToTop: false` 可禁用滚动。如果你想覆盖 Nuxt 的默认滚动行为，可以在 `~/router.options.ts` 中进行设置（更多信息请参阅[自定义路由](/docs/guide/recipes/custom-routing#using-routeroptions)）。
+    告知 Nuxt 在渲染页面之前是否滚动到顶部。导航独立于渲染，因此即使页面不重新渲染（例如使用固定的 `key`），也始终会触发滚动行为。设置 `scrollToTop: false` 可禁用这类情况下的滚动。要覆盖 Nuxt 默认的滚动行为，请在 `~/router.options.ts` 中进行设置（详见[自定义路由](/docs/guide/recipes/custom-routing#using-routeroptions)）。
 
   **`[key: string]`**
 

@@ -10,6 +10,7 @@ import { NuxtLink } from '#components'
 import { createNuxtLinkBlock, createNuxtLinkVNode } from '#app/components/nuxt-link'
 import { PageRouteSymbol } from '#app/components/injections'
 import routerOptions from '#build/router.options.mjs'
+import { withAllowedLogs, withAllowedLogsAsync } from '../capture-console.ts'
 
 describe('useLink', () => {
   let router: ReturnType<typeof useRouter>
@@ -39,12 +40,12 @@ describe('useLink', () => {
     })
   }
 
-  it('useLink navigate importing NuxtLink works', async () => {
+  it('useLink navigate importing NuxtLink works', () => withAllowedLogsAsync(async () => {
     const link = (NuxtLink as any).useLink({ to: '/use-link-target' })
     expect(link.href.value).toBe('/use-link-target')
     await link.navigate()
     expect(useNuxtApp()._route.fullPath).toBe('/use-link-target')
-  })
+  }, [/^\[Vue warn\]: resolveComponent can only be used in render\(\) or setup\(\)\./]))
 
   it('useLink navigate using resolveComponent works', async () => {
     const el = await mountSuspended(defineComponent({
@@ -59,7 +60,7 @@ describe('useLink', () => {
     el.unmount()
   })
 
-  it('useLink resolves a relative path against the current route', async () => {
+  it('useLink resolves a relative path against the current route', () => withAllowedLogsAsync(async () => {
     router.addRoute({
       name: 'use-link-sibling',
       path: '/use-link-nested/sibling',
@@ -85,9 +86,9 @@ describe('useLink', () => {
     el.unmount()
     router.removeRoute('use-link-nested')
     router.removeRoute('use-link-sibling')
-  })
+  }, [/^\[Vue warn\]: resolveComponent can only be used in render\(\) or setup\(\)\./]))
 
-  it('useLink only resolves against the router for relative paths', () => {
+  it('useLink only resolves against the router for relative paths', () => withAllowedLogs(() => {
     const resolve = vi.spyOn(router, 'resolve')
     try {
       expect((NuxtLink as any).useLink({ to: '/use-link-target' }).href.value).toBe('/use-link-target')
@@ -98,7 +99,7 @@ describe('useLink', () => {
     } finally {
       resolve.mockRestore()
     }
-  })
+  }, [/^\[Vue warn\]: resolveComponent can only be used in render\(\) or setup\(\)\./]))
 
   it('useLink navigate using resolveDynamicComponent works', async () => {
     const el = await mountSuspended(defineComponent({
@@ -486,9 +487,9 @@ describe('custom slot route', () => {
 
   it('only calls `parseQuery` from the router options when the link has a query', async () => {
     const parseQuery = vi.fn(() => ({}))
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
+
     routerOptions.parseQuery = parseQuery
-    // eslint-disable-next-line @typescript-eslint/no-deprecated
+
     onTestFinished(() => { delete routerOptions.parseQuery })
     let slotQuery: Record<string, unknown> | undefined
     const el = await mountSuspended(defineComponent({
