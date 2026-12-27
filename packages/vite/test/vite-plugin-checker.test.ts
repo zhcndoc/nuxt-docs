@@ -7,7 +7,6 @@ import { createServer } from 'vite'
 import type { Plugin } from 'vite'
 import type { Nuxt } from '@nuxt/schema'
 
-import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { VitePluginCheckerPlugin } from '../src/plugins/vite-plugin-checker.ts'
 
 const workers = new Set<object>()
@@ -137,12 +136,12 @@ describe('vite-plugin-checker', () => {
   it('should fail a production build when the type checking packages are missing', async () => {
     missingPackages = ['vue-tsc']
 
-    await withDiagnosticsAsync(() => expect(VitePluginCheckerPlugin(mockNuxt({ dev: false }))).rejects.toMatchObject({ code: 'NUXT_B7040' }), 'NUXT_B7040')
+    await expect(VitePluginCheckerPlugin(mockNuxt({ dev: false }))).rejects.toMatchObject({ code: 'NUXT_B7040' })
   })
 
   it('should fail a production build when no tsconfig can be found', async () => {
     const rootDir = await mkdtemp(join(tmpdir(), 'nuxt-typecheck-'))
 
-    await withDiagnosticsAsync(() => expect(VitePluginCheckerPlugin(mockNuxt({ dev: false, rootDir, buildDir: join(rootDir, '.nuxt') }))).rejects.toMatchObject({ code: 'NUXT_B7041' }), 'NUXT_B7041')
+    await expect(VitePluginCheckerPlugin(mockNuxt({ dev: false, rootDir, buildDir: join(rootDir, '.nuxt') }))).rejects.toMatchObject({ code: 'NUXT_B7041' })
   })
 })

@@ -10,27 +10,25 @@ import { pathToFileURL } from 'node:url'
 import { resolve } from 'pathe'
 import { joinURL } from 'ufo'
 import { logger, setBuildOutput, useNuxt } from '@nuxt/kit'
-import { bundlerDiagnostics, resolveAllowedHosts, startBuildEnvironment } from '@nuxt/kit/internal'
+import { bundlerDiagnostics, startBuildEnvironment } from '@nuxt/kit/internal'
 
 import { DynamicBasePlugin } from './plugins/dynamic-base.ts'
 import { ChunkErrorPlugin } from './plugins/chunk.ts'
 import { SSRStylesPlugin } from './plugins/ssr-styles.ts'
 import { createMFS } from './utils/mfs.ts'
 import { formatCompilationErrors } from './utils/errors.ts'
-import { isSameOriginRequest } from './utils/same-origin.ts'
+import { isSameOriginRequest, resolveAllowedHosts } from './utils/same-origin.ts'
 import { client } from './configs/client.ts'
 import { server } from './configs/server.ts'
-import { applyPresets, createWebpackConfigContext, resolveWebpackOptions } from './utils/config.ts'
-import type { WebpackOptions } from './utils/config.ts'
+import { applyPresets, createWebpackConfigContext } from './utils/config.ts'
 
 import { builder, webpack } from './builder.ts'
 
 /** Generate the configuration of the client and server builds, calling the `config` and `configResolved` hooks. */
 export async function resolveConfigs (nuxt: Nuxt): Promise<Configuration[]> {
-  const webpackOptions = resolveWebpackOptions(nuxt)
   const webpackConfigs = await Promise.all([client, ...(nuxt.options.ssr ? [server] : [])].map(async (preset) => {
-    const ctx = createWebpackConfigContext(nuxt, webpackOptions)
-    ctx.userConfig = defu(nuxt.options.webpack[`$${preset.name as 'client' | 'server'}`], ctx.userConfig) as WebpackOptions
+    const ctx = createWebpackConfigContext(nuxt)
+    ctx.userConfig = defu(nuxt.options.webpack[`$${preset.name as 'client' | 'server'}`], ctx.userConfig)
     await applyPresets(ctx, [preset])
     return ctx.config
   }))
@@ -69,7 +67,7 @@ export const bundle: NuxtBuilder['bundle'] = async (nuxt) => {
   // In dev, write files in memory FS
   if (nuxt.options.dev) {
     for (const compiler of compilers) {
-      compiler.outputFileSystem = mfs! as Compiler['outputFileSystem']
+      compiler.outputFileSystem = mfs! as unknown as Compiler['outputFileSystem']
     }
   }
 
@@ -232,7 +230,7 @@ export async function compile (compiler: Compiler): Promise<unknown> {
     throw bundlerDiagnostics.NUXT_B7014({ name: compiler.options.name!, cause: compilationErrors }, { method: 'error' })
   }
 
-  await report.done(compiler.options.output.path!, stats.compilation.getAssets().map(asset => asset.name))
+  await report.done(compiler.outputPath, stats.compilation.getAssets().map(asset => asset.name))
 }
 
 type GenericHandler = (event: H3V1Event | H3V2Event) => unknown | Promise<unknown>

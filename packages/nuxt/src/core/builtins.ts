@@ -1,12 +1,15 @@
 import { resolve } from 'pathe'
-import { addComponent, addPlugin, addRouteMiddleware } from '@nuxt/kit'
+import { addComponent, addPlugin, addPluginTemplate, addRouteMiddleware, directoryToURL } from '@nuxt/kit'
+import { configDiagnostics } from '@nuxt/kit/internal'
+import { readPackageJSON } from 'pkg-types'
+import type { PackageJson } from 'pkg-types'
+import { resolveModulePath } from 'exsolve'
+import { satisfies } from 'verkit'
 import type { AddComponentOptions } from '@nuxt/kit'
 import type { Nuxt, NuxtPlugin } from 'nuxt/schema'
 
 import { BUILTIN_COMPONENT_META, getBuiltinComponentMeta } from '../components/builtin-metadata.ts'
 import type { BuiltinComponentName } from '../components/builtin-metadata.ts'
-import { nuxtIslandPath } from '../islands-v2/module.ts'
-import { setupChromeDevtools } from './chrome-devtools.ts'
 
 type BuiltinComponent = [name: string, file: string, options?: Partial<AddComponentOptions>]
 
@@ -41,7 +44,7 @@ export function addAppPlugin (nuxt: Nuxt, name: string, options?: Omit<NuxtPlugi
 }
 
 function isPagesEnabled (nuxt: Nuxt) {
-  return nuxt.options.pages.enabled !== false
+  return nuxt.options.pages !== false && (nuxt.options.pages as { enabled?: boolean } | undefined)?.enabled !== false
 }
 
 /**
@@ -49,10 +52,22 @@ function isPagesEnabled (nuxt: Nuxt) {
  * can see (and override) them.
  */
 export function addBuiltinsBeforeModules (nuxt: Nuxt) {
-  addBuiltinComponent(nuxt, ['NuxtWelcome', 'welcome'])
+  // TODO: revert when deep server component config is properly bundle-split: https://github.com/nuxt/nuxt/pull/29956
+  const islandsConfig = nuxt.options.experimental.componentIslands
+  if (nuxt.options.dev || !(typeof islandsConfig === 'object' && islandsConfig.selectiveClient === 'deep')) {
+    addBuiltinComponent(nuxt, ['NuxtWelcome', 'welcome'])
+  }
 
   for (const component of builtinComponents) {
     addBuiltinComponent(nuxt, component)
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  if (nuxt.options.experimental.clientFallback) {
+    configDiagnostics.NUXT_B5035()
+    for (const mode of ['client', 'server'] as const) {
+      addBuiltinComponent(nuxt, ['NuxtClientFallback', `client-fallback.${mode}`, { _raw: true, mode }])
+    }
   }
 
   for (const name of ['NuxtImg', 'NuxtPicture'] as const) {
@@ -81,11 +96,11 @@ export function addBuiltinsBeforeModules (nuxt: Nuxt) {
 /**
  * Built-in components and app plugins that depend on options modules may change.
  */
-export function addBuiltinsAfterModules (nuxt: Nuxt) {
+export async function addBuiltinsAfterModules (nuxt: Nuxt) {
   const { experimental } = nuxt.options
 
   if (experimental.componentIslands) {
-    addBuiltinComponent(nuxt, ['NuxtIsland', 'nuxt-island', { filePath: nuxtIslandPath }])
+    addBuiltinComponent(nuxt, ['NuxtIsland', 'nuxt-island'])
   }
 
   if (experimental.deferPrefetchHints) {
@@ -138,8 +153,29 @@ export function addBuiltinsAfterModules (nuxt: Nuxt) {
     addAppPlugin(nuxt, 'navigation-repaint.client')
   }
 
-  if (nuxt.options.dev && experimental.chromeDevtoolsProjectSettings) {
-    setupChromeDevtools(nuxt)
+  if (nuxt.options.vue.vapor) {
+    if (await vueSupportsVapor(nuxt)) {
+      addAppPlugin(nuxt, 'vapor-interop.client')
+    } else {
+      nuxt.options.vue.vapor = false
+      configDiagnostics.NUXT_B5024()
+    }
+  }
+
+  if (nuxt.options.vue.config && Object.values(nuxt.options.vue.config).some(v => v !== null && v !== undefined)) {
+    addPluginTemplate({
+      filename: 'vue-app-config.mjs',
+      dependsOn: [],
+      getContents: () => `
+import { defineNuxtPlugin } from '#app/nuxt'
+export default defineNuxtPlugin({
+  name: 'nuxt:vue-app-config',
+  enforce: 'pre',
+  setup (nuxtApp) {
+    ${Object.keys(nuxt.options.vue.config!).map(k => `    nuxtApp.vueApp.config[${JSON.stringify(k)}] = ${JSON.stringify(nuxt.options.vue.config![k as 'idPrefix'])}`).join('\n')}
+  }
+})`,
+    })
   }
 }
 
@@ -160,4 +196,14 @@ export function addBuiltinsAfterServer (nuxt: Nuxt) {
       addAppPlugin(nuxt, 'prefetch-preload-tags.server')
     }
   }
+}
+
+async function vueSupportsVapor (nuxt: Nuxt) {
+  const path = resolveModulePath('vue/package.json', {
+    from: [directoryToURL(nuxt.options.rootDir), directoryToURL(nuxt.options.workspaceDir), import.meta.url],
+    try: true,
+  })
+  if (!path) { return false }
+  const { version } = await readPackageJSON(path).catch(() => ({}) as PackageJson)
+  return !!version && satisfies(version, '>=3.6.0-rc.6')
 }

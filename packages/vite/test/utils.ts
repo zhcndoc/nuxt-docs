@@ -22,8 +22,6 @@ export async function buildFixture (cwd: string, overrides: NuxtConfig = {}, set
       compatibilityDate: 'latest',
       devtools: { enabled: false },
       ...overrides,
-      // the builds observe what the bundler does, which a cache hit skips
-      experimental: { buildCache: false, ...overrides.experimental },
     },
   })
   setup?.(nuxt)

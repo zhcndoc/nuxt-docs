@@ -4,7 +4,9 @@ import { $fetch, fetch, getBrowser, startServer, url } from '@nuxt/test-utils/e2
 import { isWebpack, runsOncePerBuilderInMatrix } from './matrix'
 import { setupFixture } from './utils'
 
-// Base URLs with webpack/rspack are covered by `dynamic-paths`.
+// The axis that matters for base URL routing is the nitro pipeline (`nitroViteEnvironment`), which
+// decides whether the SSR renderer is the only route registered. Base URLs with webpack/rspack are
+// covered by `dynamic-paths`.
 const runs = runsOncePerBuilderInMatrix && !isWebpack
 
 await setupFixture('base-url', runs, { browser: true })

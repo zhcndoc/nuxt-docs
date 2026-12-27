@@ -1,51 +1,54 @@
-import type { HeadTag, SerializableHead, Unhead } from '@unhead/vue/types'
+import type { HeadTag, SerializableHead } from '@unhead/vue/types'
 import { SafeInputPlugin } from '@unhead/vue/plugins'
 import { createHead } from '@unhead/vue/server'
-import { TagConfigKeys, ValidHeadTags, VueResolver, resolveTags, walkResolver } from '@unhead/vue/utils'
+import { VueResolver, resolveTags, walkResolver } from '@unhead/vue/utils'
 
-const SINGLE_TAGS = new Set(['htmlAttrs', 'bodyAttrs', 'base'])
+const TAG_CONFIG_KEYS = ['key', 'tagPosition', 'tagPriority'] as const
 
 /**
- * Resolve the entries of an island's head into a single serializable head input for the
- * island response, applying unhead's merging, deduplication and `useHeadSafe` rules.
+ * Apply the `useHeadSafe` allowlist to resolved head input, returning input that renders
+ * the same tags when pushed without it.
  */
-export function mergeIslandHead (source: Pick<Unhead<any>, 'entries' | 'plugins'>): SerializableHead {
-  if (!source.entries.size) { return {} }
+export function toSafeHeadInput (input: SerializableHead): SerializableHead {
+  const { titleTemplate, ...rest } = input as SerializableHead & { titleTemplate?: unknown }
   const head = createHead({ disableDefaults: true, plugins: [SafeInputPlugin] })
-  // registered by `useSeoMeta`
-  const flatMeta = source.plugins.get('flatMeta')
-  if (flatMeta) {
-    head.use(flatMeta)
+  head.push(rest, { _safe: true })
+
+  const safe: Record<string, any> = {}
+  if (typeof titleTemplate === 'string' || titleTemplate === null) {
+    safe.titleTemplate = titleTemplate
   }
-  const islandHead: Record<string, any> = {}
-  for (const entry of source.entries.values()) {
-    const input = walkResolver(entry.input, VueResolver) as Record<string, unknown> | null | undefined
-    if (!input) {
+  for (const tag of resolveTags(head)) {
+    if (tag.tag === 'title') {
+      safe.title = tag.textContent
       continue
     }
-    // the title template is applied by the head that the island response is pushed into
-    const { titleTemplate, ...rest } = input
-    if (!entry.options?._safe && (typeof titleTemplate === 'string' || titleTemplate === null)) {
-      islandHead.titleTemplate = titleTemplate
+    const value = toInputValue(tag)
+    if (tag.tag === 'htmlAttrs' || tag.tag === 'bodyAttrs' || tag.tag === 'base') {
+      safe[tag.tag] = value
+    } else {
+      (safe[tag.tag] ||= []).push(value)
     }
-    head.push(rest, entry.options)
   }
-  // read the tags before sanitization, so a `null` title still clears the page title
-  head.hooks!.hook('tags:afterResolve', ({ tags }) => {
-    for (const tag of tags) {
-      if (tag.tag === 'title') {
-        const title = toInputValue(tag)
-        islandHead.title = title.textContent == null ? null : Object.keys(title).length > 1 ? title : title.textContent
-      } else if (tag.tag === 'templateParams') {
-        islandHead.templateParams = tag.props
-      } else if (SINGLE_TAGS.has(tag.tag)) {
-        islandHead[tag.tag] = toInputValue(tag)
-      } else if (ValidHeadTags.has(tag.tag)) {
-        (islandHead[tag.tag] ||= []).push(toInputValue(tag))
+  return safe
+}
+
+/**
+ * Merge resolved head entries into a single serializable head input for an island response.
+ */
+export function mergeIslandHead (entries: Iterable<{ input: unknown, options?: { _safe?: boolean } }>): SerializableHead {
+  const islandHead: Record<string, any> = {}
+  for (const entry of entries) {
+    const input = walkResolver(entry.input, VueResolver) as SerializableHead
+    for (const [key, value] of Object.entries(entry.options?._safe ? toSafeHeadInput(input) : input)) {
+      const currentValue = islandHead[key]
+      if (Array.isArray(currentValue)) {
+        currentValue.push(...value)
+      } else {
+        islandHead[key] = Array.isArray(value) ? [...value] : value
       }
     }
-  })
-  resolveTags(head)
+  }
   return islandHead
 }
 
@@ -55,12 +58,15 @@ function toInputValue (tag: HeadTag): Record<string, unknown> {
     value[name] = prop instanceof Set
       ? [...prop].join(' ')
       : prop instanceof Map
-        ? Object.fromEntries(prop)
+        ? [...prop].map(([property, propertyValue]) => `${property}:${propertyValue}`).join(';')
         : prop
   }
-  for (const key of TagConfigKeys) {
-    if (tag[key as keyof HeadTag] !== undefined) {
-      value[key] = tag[key as keyof HeadTag]
+  if (tag.textContent !== undefined) {
+    value.textContent = tag.textContent
+  }
+  for (const key of TAG_CONFIG_KEYS) {
+    if (tag[key] !== undefined) {
+      value[key] = tag[key]
     }
   }
   return value

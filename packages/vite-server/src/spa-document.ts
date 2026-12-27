@@ -55,7 +55,7 @@ export function SpaDocumentPlugins (nuxt: Nuxt): Plugin[] {
         config.resolve.external = []
       },
     },
-    ServerRuntimeModulesPlugin(nuxt, serverRuntime),
+    ServerRuntimeModulesPlugin(serverRuntime),
     {
       name: 'nuxt:vite-server:spa-document',
       applyToEnvironment: environment => environment.name === 'client',

@@ -55,8 +55,12 @@ async function createStyleRule (test: RegExp, processorLoader: Loader | undefine
     processorLoader,
   ].filter((loader): loader is Loader => !!loader)
 
-  const cssLoaders = createCssLoadersRule(ctx, ctx.userConfig.loaders.css, styleLoaders.length)
-  const cssModuleLoaders = createCssLoadersRule(ctx, ctx.userConfig.loaders.cssModules, styleLoaders.length)
+  ctx.userConfig.loaders.css.importLoaders =
+    ctx.userConfig.loaders.cssModules.importLoaders =
+      styleLoaders.length
+
+  const cssLoaders = createCssLoadersRule(ctx, ctx.userConfig.loaders.css)
+  const cssModuleLoaders = createCssLoadersRule(ctx, ctx.userConfig.loaders.cssModules)
 
   return {
     test,
@@ -74,25 +78,25 @@ async function createStyleRule (test: RegExp, processorLoader: Loader | undefine
   }
 }
 
-function createCssLoadersRule (ctx: WebpackConfigContext, cssLoaderOptions: any, importLoaders: number) {
-  const options = { ...cssLoaderOptions, importLoaders }
+function createCssLoadersRule (ctx: WebpackConfigContext, cssLoaderOptions: any) {
+  const cssLoader = { loader: 'css-loader', options: cssLoaderOptions }
 
   if (!ctx.userConfig.extractCSS) {
-    return [{ loader: 'css-loader', options }]
+    return [cssLoader]
   }
 
   if (ctx.isServer) {
     // https://webpack.js.org/loaders/css-loader/#exportonlylocals
-    const serverOptions = options.modules
-      ? { ...options, modules: { ...options.modules, exportOnlyLocals: options.modules.exportOnlyLocals ?? true } }
-      : options
-    return [{ loader: 'css-loader', options: serverOptions }]
+    if (cssLoader.options.modules) {
+      cssLoader.options.modules.exportOnlyLocals ??= true
+    }
+    return [cssLoader]
   }
 
-  return [{ loader: MiniCssExtractPlugin.loader }, { loader: 'css-loader', options }]
+  return [{ loader: MiniCssExtractPlugin.loader }, cssLoader]
 }
 
 async function createPostcssLoadersRule (ctx: WebpackConfigContext) {
-  const config = await getPostcssConfig(ctx.nuxt, ctx.userConfig)
+  const config = await getPostcssConfig(ctx.nuxt)
   return config ? { loader: 'postcss-loader', options: config } : undefined
 }

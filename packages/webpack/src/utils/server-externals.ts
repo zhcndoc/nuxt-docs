@@ -19,6 +19,7 @@ export function createServerExternals (nuxt: Nuxt, options: { inline?: string[] 
     'src/',
     '#app',
     'nuxt',
+    'nuxt3',
     'nuxt-nightly',
     '!',
     '-!',
@@ -31,6 +32,8 @@ export function createServerExternals (nuxt: Nuxt, options: { inline?: string[] 
 
   const external = new Set([
     'nitro/runtime-config',
+    // TODO: remove in v5
+    '#internal/nitro',
     'nitropack/runtime',
     '#shared',
     resolve(nuxt.options.rootDir, nuxt.options.dir.shared),

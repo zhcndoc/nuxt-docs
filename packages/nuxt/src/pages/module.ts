@@ -1,16 +1,19 @@
 import { existsSync, readdirSync, statSync } from 'node:fs'
-import { addBuildPlugin, addComponent, addPlugin, addTemplate, addTypeTemplate, defineNuxtModule, ensureDependencyInstalled, findPath, getAddDependencyCommand, getLayerDirectories, isIgnored, resolvePath, resolveTypePaths, tryUseNitro } from '@nuxt/kit'
-import { buildDiagnostics, getRouteRulesMatching, isGeneratedPayloadRouteRule, isWithinDir, pageDiagnostics, routeToHrefMatches } from '@nuxt/kit/internal'
+import { addBuildPlugin, addComponent, addPlugin, addTemplate, addTypeTemplate, defineNuxtModule, ensureDependencyInstalled, findPath, getLayerDirectories, isIgnored, resolvePath, resolveTypePaths, tryUseNitro } from '@nuxt/kit'
+import { createNormalizedRouteRulesRouter, isWithinDir, mergeMethodRouteRulesRoutes, normalizeRouteRuleLookupPath, normalizeRouteRulePath, pageDiagnostics, parseRouteRulesRoute, resolveRouteRulesRoutes } from '@nuxt/kit/internal'
 import { join, relative, resolve } from 'pathe'
 import { genInlineTypeImport, genObjectKey, genString, genTypeImport } from 'knitwork'
 import { joinURL } from 'ufo'
 import { resolveModulePath } from 'exsolve'
+import { defu } from 'defu'
 import { distDir } from '../dirs.ts'
 import { linkToAlias, logger } from '../utils.ts'
 import picomatch from 'picomatch'
+import { addRoute, createRouter, findRoute } from 'rou3'
+import { rou3PatternToURLPattern } from 'unrouting'
 import { resolvePagesRoutes as _resolvePagesRoutes, augmentAndResolve, createPagesContext, invalidatePageSymlink, normalizeRoutes, resolveRoutePaths } from './utils.ts'
 import type { PagesContext } from './utils.ts'
-import { collectRuntimeRoutes, dynamicPageMetaCache, resolvePageMetaExtractionKeys, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
+import { resolvePageMetaExtractionKeys, shouldExtractSerializablePageMeta } from './page-meta-extraction.ts'
 import { collectRou3PagePatterns, collectRou3PageSources, toRou3RoutePatterns } from './route-patterns.ts'
 import { findRoutesModifyingRouterOptions, genRouterOptions, resolveRouterOptions } from './router-options.ts'
 import { createInlineRouteRulesUpdater, removePagesRules } from './route-rules.ts'
@@ -26,7 +29,7 @@ import { checkPeerVersion } from '../core/peer-version.ts'
 import { createScanProblems } from '../core/scan-problems.ts'
 import type { ScanReporter } from '../core/scan-problems.ts'
 import { getBuiltinComponentMeta } from '../components/builtin-metadata.ts'
-import type { NitroInstance, NitroInstanceOptions, NuxtOptions, NuxtPage } from 'nuxt/schema'
+import type { NitroInstance, NitroInstanceOptions, NuxtConfig, NuxtPage } from 'nuxt/schema'
 import type { InlinePreset } from 'unimport'
 
 const ufoPath = resolveModulePath('ufo', { try: true, from: import.meta.url }) ?? 'ufo'
@@ -59,21 +62,27 @@ function genRouteRuleExtensions (appMiddlewareType: string) {
   ])
 }
 
-export default defineNuxtModule<NuxtOptions['pages']>({
+export default defineNuxtModule({
   meta: {
     name: 'nuxt:pages',
     configKey: 'pages',
   },
+  defaults: nuxt => ({
+    enabled: typeof nuxt.options.pages === 'boolean' ? nuxt.options.pages : undefined as undefined | boolean,
+    pattern: `**/*{${nuxt.options.extensions.join(',')}}` as string | string[],
+  }),
   async setup (_options, nuxt) {
     const runtimeDir = resolve(distDir, 'pages/runtime')
 
-    // modules may still assign a boolean to `nuxt.options.pages`, or a string to its `pattern`
-    const assigned: unknown = nuxt.options.pages
-    const pattern: string | string[] | undefined = _options.pattern
-    const options = {
-      ...typeof assigned === 'boolean' && { enabled: assigned },
-      ..._options,
-      pattern: pattern ? [...new Set(typeof pattern === 'string' ? [pattern] : pattern)] : [`**/*{${nuxt.options.extensions.join(',')}}`],
+    const options = typeof _options === 'boolean' ? { enabled: _options ?? nuxt.options.pages, pattern: `**/*{${nuxt.options.extensions.join(',')}}` } : { ..._options }
+    options.pattern = Array.isArray(options.pattern) ? [...new Set(options.pattern)] : options.pattern
+
+    if (nuxt.options.experimental.staticRoutes) {
+      const overrides = (nuxt.options._loadOptions as { overrides?: NuxtConfig } | undefined)?.overrides
+      const configs = [overrides, ...nuxt.options._layers.map(layer => layer.config)]
+      if (!configs.some(config => config?.experimental?.early404 === false)) {
+        nuxt.options.experimental.early404 = true
+      }
     }
 
     const updateInlineRouteRules = nuxt.options.experimental.inlineRouteRules ? createInlineRouteRulesUpdater(nuxt) : undefined
@@ -90,7 +99,9 @@ export default defineNuxtModule<NuxtOptions['pages']>({
         })
       : undefined
 
-    const isPagePattern = picomatch(options.pattern)
+    const isPagePattern = picomatch(
+      Array.isArray(options.pattern) ? options.pattern : [options.pattern],
+    )
 
     /*
      * Page paths as derived by unrouting, captured (keyed by the live page object) before a
@@ -121,13 +132,8 @@ export default defineNuxtModule<NuxtOptions['pages']>({
     const resolvePagesRoutes = () => scanPages(report => _resolvePagesRoutes(options.pattern, nuxt, pagesCtx, originalPagePaths, report))
 
     nuxt.options.alias['#vue-router'] = 'vue-router'
-    nuxt.hook('prepare:types', async ({ tsConfig }) => {
-      // `vue-router` is an optional peer, so there may be no path to substitute
-      const routerPath = (await resolveTypePaths(['vue-router'], nuxt.options.modulesDir))[0]?.[1]
-      if (!routerPath) {
-        return
-      }
-
+    const routerPath = (await resolveTypePaths(['vue-router'], nuxt.options.modulesDir))[0]?.[1] || 'vue-router'
+    nuxt.hook('prepare:types', ({ tsConfig }) => {
       tsConfig.compilerOptions ||= {}
       tsConfig.compilerOptions.paths ||= {}
       tsConfig.compilerOptions.paths['#vue-router'] = [routerPath]
@@ -157,19 +163,9 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       return false
     }
     options.enabled = await isPagesEnabled()
-    let routerReady = false
     if (options.enabled) {
       await ensureDependencyInstalled('vue-router', { rootDir: nuxt.options.rootDir, searchPaths: [], dev: false })
-      const router = await checkPeerVersion(nuxt, 'vue-router')
-      routerReady = router.compatible
-      // preparing warns through `NUXT_B5010`/`NUXT_B1023` and carries on without the router, so
-      // that a `postinstall` on a fresh clone still succeeds
-      if (!routerReady && !nuxt.options._prepare) {
-        throw buildDiagnostics.NUXT_B1038({
-          ...router,
-          installCommand: await getAddDependencyCommand('vue-router', nuxt.options.rootDir, { dev: false }),
-        }, { method: 'error' })
-      }
+      await checkPeerVersion(nuxt, 'vue-router')
     }
     nuxt.options.pages = options
     // For backwards compatibility with `@nuxtjs/i18n` and other modules that serialize `nuxt.options.pages` directly
@@ -184,12 +180,8 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       addPlugin({ src: resolve(runtimeDir, 'plugins/check-if-page-unused'), _skipTypes: true })
     }
 
-    const hasServerPage = (pages?: NuxtPage[], predicate?: (page: NuxtPage) => boolean): boolean => {
-      return Boolean(pages?.some(p => (p.mode === 'server' && (!predicate || predicate(p))) || hasServerPage(p.children, predicate)))
-    }
-
     nuxt.hook('app:templates', (app) => {
-      if (!nuxt.options.ssr && hasServerPage(app.pages)) {
+      if (!nuxt.options.ssr && app.pages?.some(p => p.mode === 'server')) {
         pageDiagnostics.NUXT_B4008()
       }
     })
@@ -255,8 +247,6 @@ export default defineNuxtModule<NuxtOptions['pages']>({
         dependsOn: [],
         getContents: () => [
           'export { useRoute } from \'#app/composables/router\'',
-          'export const onBeforeRouteLeave = undefined',
-          'export const onBeforeRouteUpdate = undefined',
           `export { parseQuery, stringifyQuery } from ${JSON.stringify(ufoPath)}`,
           'export const START_LOCATION = Symbol(\'router:start-location\')',
         ].join('\n'),
@@ -288,28 +278,29 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       return
     }
 
-    const typedRouterReady = nuxt.options.experimental.typedPages && routerReady && await setupTypedRouter(nuxt, { resolvePages: resolvePagesRoutes, originalPagePaths })
+    const useExperimentalTypedPages = nuxt.options.experimental.typedPages
+    if (useExperimentalTypedPages) {
+      await setupTypedRouter(nuxt, { resolvePages: resolvePagesRoutes, originalPagePaths })
+    }
 
     // Add $router types and vue-router volar plugins
-    if (routerReady) {
-      nuxt.hook('prepare:types', ({ references, tsConfig }) => {
-        references.push({ types: typedRouterReady ? 'vue-router/auto-routes' : 'vue-router' })
+    nuxt.hook('prepare:types', ({ references, tsConfig }) => {
+      references.push({ types: useExperimentalTypedPages ? 'vue-router/auto-routes' : 'vue-router' })
 
-        tsConfig.vueCompilerOptions ||= {}
-        tsConfig.vueCompilerOptions.plugins ||= []
+      tsConfig.vueCompilerOptions ||= {}
+      tsConfig.vueCompilerOptions.plugins ||= []
 
-        // Always add <route> block support
-        tsConfig.vueCompilerOptions.plugins.push('vue-router/volar/sfc-route-blocks')
+      // Always add <route> block support
+      tsConfig.vueCompilerOptions.plugins.push('vue-router/volar/sfc-route-blocks')
 
-        // Add typed useRoute() when typedPages is enabled
-        if (typedRouterReady) {
-          tsConfig.vueCompilerOptions.plugins.push({
-            name: 'vue-router/volar/sfc-typed-router',
-            options: { rootDir: nuxt.options.rootDir },
-          })
-        }
-      })
-    }
+      // Add typed useRoute() when typedPages is enabled
+      if (useExperimentalTypedPages) {
+        tsConfig.vueCompilerOptions.plugins.push({
+          name: 'vue-router/volar/sfc-typed-router',
+          options: { rootDir: nuxt.options.rootDir },
+        })
+      }
+    })
 
     // Add vue-router route guard imports
     nuxt.hook('imports:sources', (sources) => {
@@ -379,7 +370,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       })
 
       const nitro = tryUseNitro()
-      if (nitro && (nitro.options.prerender.crawlLinks || getRouteRulesMatching(nuxt).resolveServerRoutes(nitro)?.some(r => r.data.prerender))) {
+      if (nitro && (nitro.options.prerender.crawlLinks || nitro.routing?.routeRules.routes.some(r => r.data.prerender))) {
         app.plugins.push({
           src: resolve(runtimeDir, 'plugins/prerender.server'),
           mode: 'server',
@@ -466,7 +457,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
     nuxt.hook('nitro:build:before', (nitro) => {
       const urlPatterns = new Set<string>()
       for (const route of toRou3RoutePatterns(nuxt.apps.default?.pages || [], { skipCollapsed: true })) {
-        urlPatterns.add(routeToHrefMatches(route))
+        urlPatterns.add(rou3PatternToURLPattern(route).pattern)
       }
       ;(nitro.options as { _noScriptsPagePatterns?: string[] })._noScriptsPagePatterns = [...urlPatterns]
     })
@@ -475,13 +466,10 @@ export default defineNuxtModule<NuxtOptions['pages']>({
     // paths that cannot match any page, before loading the app.
     nuxt.hook('nitro:build:before', async (nitro) => {
       if (!nuxt.options.experimental.early404 || nuxt.options.dev || nuxt.options.router.options.hashMode) { return }
-      // without `scanPageMeta`, the router reads `path` and `alias` from the page metadata at runtime
-      if (!nuxt.options.experimental.scanPageMeta) { return }
 
-      const pages = nuxt.apps.default?.pages || []
-      const blockedRoutes = new Set(collectRuntimeRoutes(pages, dynamicPageMetaCache(nuxt)))
-      const patterns = collectRou3PagePatterns(pages, ['/'], route => blockedRoutes.add(route))
-      if (!patterns || blockedRoutes.size) {
+      const blockedRoutes = new Set<string>()
+      const patterns = collectRou3PagePatterns(nuxt.apps.default?.pages || [], ['/'], route => blockedRoutes.add(route))
+      if (!patterns) {
         pageDiagnostics.NUXT_B4018({ paths: [...blockedRoutes] })
         return
       }
@@ -496,13 +484,11 @@ export default defineNuxtModule<NuxtOptions['pages']>({
         pageDiagnostics.NUXT_B4020({ file: linkToAlias(routesModifyingRouterOptions.path, nuxt) })
         return
       }
-      if (await findRoutesModifyingRouterOptions(nuxt, builtInRouterOptions, ['hashMode', 'history'])) { return }
 
       // Patterns and lookups are always case-folded: with `sensitive` routing this can
       // only let a request through to the app (which still 404s), never wrongly 404 it.
-      const matching = getRouteRulesMatching(nuxt)
       ;(nitro.options as { _early404PagePatterns?: string[] })._early404PagePatterns
-        = [...new Set(patterns.map(pattern => matching.normalizeRouteRulePath(pattern, true)))]
+        = [...new Set(patterns.map(pattern => normalizeRouteRulePath(pattern, true)))]
     })
 
     // The page sources the renderer preloads for client-only (`ssr: false`) responses
@@ -510,15 +496,14 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       // lookups ignore trailing slashes, which `strict` routing does not
       const { hashMode, sensitive, strict } = nuxt.options.router.options
       if (nuxt.options.dev || hashMode || strict || !nuxt.apps.default?.pages?.length) { return }
-      if (await findRoutesModifyingRouterOptions(nuxt, builtInRouterOptions, ['hashMode', 'history'])) { return }
+      if (await findRoutesModifyingRouterOptions(nuxt, builtInRouterOptions, ['hashMode', 'history', 'strict'])) { return }
 
       const pageSources = collectRou3PageSources(nuxt.apps.default.pages, nuxt.options.srcDir)
       if (!pageSources) { return }
       // ambiguous patterns stay in the matcher, without sources, so no broader pattern matches their paths
       const sources: Record<string, string[]> = {}
-      const matching = getRouteRulesMatching(nuxt)
       for (const [pattern, files] of pageSources) {
-        const key = matching.normalizeRouteRulePath(pattern, !sensitive)
+        const key = normalizeRouteRulePath(pattern, !sensitive)
         sources[key] = files && !(key in sources) ? files : []
       }
       ;(nitro.options as { _spaPageSources?: Record<string, string[]> })._spaPageSources = sources
@@ -534,13 +519,17 @@ export default defineNuxtModule<NuxtOptions['pages']>({
     async function resolveLinkRouteMatcher (pages?: NuxtPage[]): Promise<((path: string) => boolean) | undefined> {
       const patterns = pages && collectRou3PagePatterns(pages)
       if (!patterns || await findRoutesModifyingRouterOptions(nuxt, builtInRouterOptions)) { return }
-      const matching = getRouteRulesMatching(nuxt)
-      for (const route of matching.resolveRoutes(nuxt)) {
+      for (const route of resolveRouteRulesRoutes(nuxt).routes) {
         if (route.data.redirect) {
-          patterns.push(matching.parseRoute(route).path)
+          patterns.push(parseRouteRulesRoute(route).path)
         }
       }
-      return matching.createPatternMatcher(patterns, !nuxt.options.router.options.sensitive)
+      const fold = !nuxt.options.router.options.sensitive
+      const router = createRouter<true>()
+      for (const pattern of patterns) {
+        addRoute(router, '', normalizeRouteRulePath(pattern, fold), true)
+      }
+      return path => !!findRoute(router, '', normalizeRouteRulePath(path, fold))
     }
 
     nuxt.hook('nitro:build:before', (nitro) => {
@@ -554,16 +543,14 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       nitro.options.prerender.routes ||= []
 
       // Inject page patterns that explicitly match `prerender: true` route rule
-      const matching = getRouteRulesMatching(nuxt)
-      const routeRulesRoutes = nitro.options.static ? undefined : matching.resolveServerRoutes(nitro)
-      if (routeRulesRoutes) {
+      if (!nitro.options.static && nitro.routing) {
         // Normalise keys and lookups the same way as the compiled `#build/route-rules.mjs`
         // matcher: decode percent-encoding (page routes are encoded, rule keys usually are
         // not), then case-fold unless routing is `sensitive`.
         const caseSensitiveRouteRules = !!nuxt.options.router.options.sensitive
-        const ruleMatcher = matching.createRouter(routeRulesRoutes, !caseSensitiveRouteRules)
+        const ruleMatcher = createNormalizedRouteRulesRouter(nitro.routing.routeRules.routes, '', !caseSensitiveRouteRules)
         for (const route of prerenderRoutes) {
-          const rules = matching.resolveRouteRules(ruleMatcher, route, !caseSensitiveRouteRules)
+          const rules = defu({} as Record<string, any>, ...ruleMatcher.matchAll('', normalizeRouteRuleLookupPath(route, !caseSensitiveRouteRules)).reverse())
           if (rules.prerender) {
             nitro.options.prerender.routes.push(route)
           }
@@ -609,9 +596,8 @@ export default defineNuxtModule<NuxtOptions['pages']>({
     // Add all redirect paths as valid routes to router; we will handle these in a client-side middleware.
     nuxt.hook('pages:extend', (routes) => {
       let resolvedRoutes: string[]
-      const matching = getRouteRulesMatching(nuxt)
-      for (const route of matching.resolvePageRoutes(matching.resolveRoutes(nuxt))) {
-        if (!route.data.redirect || isGeneratedPayloadRouteRule(route, nuxt.options._payloadRouteRuleKeys)) { continue }
+      for (const route of mergeMethodRouteRulesRoutes(resolveRouteRulesRoutes(nuxt).routes)) {
+        if (!route.data.redirect) { continue }
         resolvedRoutes ||= routes.flatMap(route => resolveRoutePaths(route))
         // skip if there's already a route matching this path
         if (resolvedRoutes.includes(route.route)) { continue }
@@ -633,7 +619,6 @@ export default defineNuxtModule<NuxtOptions['pages']>({
         routesId: toVirtualId(resolve(nuxt.options.buildDir, 'routes.mjs'), nuxt),
         extractedKeys: nuxt.options.experimental.scanPageMeta ? extractedKeys : [],
         extractSerializable: shouldExtractSerializablePageMeta(nuxt),
-        nuxt,
       }))
       if (nuxt.options.experimental.normalizePageNames) {
         addBuildPlugin(PageComponentNamePlugin({ nuxt }))
@@ -662,7 +647,7 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       const sourceFiles = nuxt.apps.default?.pages?.length ? getSources(nuxt.apps.default.pages) : []
 
       for (const [key, chunk] of Object.entries(manifest)) {
-        if (chunk.src && Object.values(nuxt.apps).some(app => hasServerPage(app.pages, page => page.file === join(nuxt.options.srcDir, chunk.src!)))) {
+        if (chunk.src && Object.values(nuxt.apps).some(app => app.pages?.some(page => page.mode === 'server' && page.file === join(nuxt.options.srcDir, chunk.src!)))) {
           delete manifest[key]
           continue
         }
@@ -702,12 +687,13 @@ export default defineNuxtModule<NuxtOptions['pages']>({
       getContents: () => [
         'import routerOptions from \'#build/router.options.mjs\'',
         'import { parseQuery as _parseQuery, stringifyQuery as _stringifyQuery } from \'vue-router\'',
-        'export { START_LOCATION, onBeforeRouteLeave, onBeforeRouteUpdate, useRoute } from \'vue-router\'',
+        'export { START_LOCATION, useRoute } from \'vue-router\'',
         'export const parseQuery = search => (routerOptions.parseQuery || _parseQuery)(search[0] === \'?\' ? search.slice(1) : search)',
         'export const stringifyQuery = query => (routerOptions.stringifyQuery || _stringifyQuery)(query)',
       ].join('\n'),
     })
 
+    nuxt.options.vite.resolve ||= {}
     nuxt.options.vite.resolve.dedupe ||= []
     nuxt.options.vite.resolve.dedupe.push('vue-router')
 

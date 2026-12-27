@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-import { relative, resolve } from 'pathe'
+import { resolve } from 'node:path'
 import { x } from 'tinyexec'
-import { beforeAll, describe, expect, it } from 'vitest'
-import { copyFixture } from './fixture-copy'
+import { describe, expect, it } from 'vitest'
 import { runsOnceInMatrix } from './matrix'
+import { fixturePath } from './utils'
+
+const rootDir = fixturePath('basic-types')
 
 /**
  * Structural checks on the raw generated typed-router.d.ts. Behavioural coverage
@@ -15,27 +16,21 @@ import { runsOnceInMatrix } from './matrix'
  * `_RouteFileInfoMap` keys are invisible to any in-SFC assertion.
  */
 describe.skipIf(!runsOnceInMatrix)('typed router integration', () => {
-  let rootDir: string
-
-  beforeAll(() => {
-    rootDir = fileURLToPath(copyFixture('basic-types', 'typed-router'))
-  })
-
   const readTypes = (file: string) => readFileSync(resolve(rootDir, '.nuxt/types', file), 'utf8')
 
   // The keys in `_RouteFileInfoMap` are consumed by the `sfc-typed-router` Volar
   // plugin, which resolves each SFC via `relative(rootDir, file)`, so they have to
   // be relative to `rootDir` wherever `nuxt prepare` runs from.
   it.each([
-    ['from a different cwd (nuxt prepare <rootDir>)', false],
-    ['with cwd === rootDir', true],
-  ])('generates types when prepared %s', async (_, fromRootDir) => {
-    const r = await x('nuxt', fromRootDir ? ['prepare'] : ['prepare', rootDir], { nodeOptions: { cwd: fromRootDir ? rootDir : undefined } })
+    ['from a different cwd (nuxt prepare <rootDir>)', ['prepare', rootDir], undefined],
+    ['with cwd === rootDir', ['prepare'], rootDir],
+  ])('generates types when prepared %s', async (_, args, cwd) => {
+    const r = await x('nuxt', args, { nodeOptions: { cwd } })
     expect(r.exitCode, r.stderr).toBe(0)
 
     const typedRouterDts = readTypes('typed-router.d.ts')
     expect(typedRouterDts).toMatch(/'app\/pages\/page\.vue':/)
-    expect(typedRouterDts).not.toMatch(new RegExp(`'[^']*${relative(process.cwd(), rootDir)}/[^']*\\.vue':`))
+    expect(typedRouterDts).not.toMatch(/'[^']*fixtures\/basic-types\/[^']*\.vue':/)
     expect(typedRouterDts).not.toMatch(/'\/[^']*\.vue':/)
 
     // a route that overrides its path with an absolute path keeps a single `id` param

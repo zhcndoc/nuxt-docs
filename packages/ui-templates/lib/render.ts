@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url'
 import { readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs'
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'pathe'
 import type { Plugin } from 'vite'
 import Beasties from 'beasties'
@@ -93,7 +93,6 @@ export const RenderPlugin = () => {
           removeAttributeQuotes: false,
           removeOptionalTags: false,
           normalizeDoctype: false,
-          minifyCss: {},
         }).then(r => r.html)
 
         if (!isCompleteHTML) {
@@ -114,14 +113,14 @@ export const RenderPlugin = () => {
         for (const [_, expression] of html.matchAll(/\{{2,3}([^{}]+)\}{2,3}/g)) {
           if (expression) {
             hasExpression = true
-            templateString += ` + escapeHtml(String(${expression.trim()})) + ${chunks.shift()}`
+            templateString += ` + escapeHtml(${expression.trim()}) + ${chunks.shift()}`
           }
         }
         if (chunks.length > 0) {
           templateString += ' + ' + chunks.join(' + ')
         }
         const functionalCode = [
-          hasExpression ? 'import { escapeHtml } from \'unhead/server\'\n' : '',
+          hasExpression ? 'import { escapeHtml } from \'@vue/shared\'\n' : '',
           hasMessages ? `export type DefaultMessages = Record<${Object.keys({ ...genericMessages, ...messages }).map(a => `"${a}"`).join(' | ') || 'string'}, string | boolean | number >` : '',
           hasMessages ? `const _messages = ${JSON.stringify({ ...genericMessages, ...messages })}` : '',
           `export const template = (${hasMessages ? 'messages: Partial<DefaultMessages>' : ''}): string => {`,
@@ -203,13 +202,8 @@ export const RenderPlugin = () => {
       // we manually copy files across rather than using symbolic links for better windows support
       for (const [target, source] of Object.entries(generatedTemplateCopies)) {
         const destination = r(join('../..', target))
-        const contents = await readFile(join(outputDir, source))
-        const existing = await readFile(destination).catch(() => undefined)
-        if (existing?.equals(contents)) {
-          continue
-        }
         await mkdir(dirname(destination), { recursive: true })
-        await writeFile(destination, contents)
+        await copyFile(join(outputDir, source), destination)
       }
     },
   }

@@ -41,6 +41,10 @@ export function normalizePlugin (plugin: NuxtPlugin | string): NuxtPlugin {
     }
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-deprecated
+  if (plugin.ssr) {
+    plugin.mode = 'server'
+  }
   if (!plugin.mode) {
     const [, mode = 'all'] = plugin.src.match(MODE_RE) || []
     plugin.mode = mode as 'all' | 'client' | 'server'

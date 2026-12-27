@@ -20,48 +20,47 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
         with:
-          runtime: node@lts
+          node-version: lts
           cache: true
 
       - name: Check engine ranges, peer dependency ranges and installed versions
-        run: pnpm run test:engines --fix
+        run: vp run test:engines --fix
         continue-on-error: true
 
       - name: Prepare
-        run: pnpm run dev:prepare && pnpm run test:prepare
+        run: vp run dev:prepare
 
       - name: Regenerate ui-templates output
         working-directory: packages/ui-templates
-        run: pnpm run build
+        run: vp run build
 
       - name: Regenerate kit inlined dependency versions
-        run: pnpm run build:kit
+        run: vp run build:kit
 
       - parallel:
           - name: Test (nuxt runtime)
-            run: pnpm run test:runtime -u
+            run: vp run test:runtime -u
 
           - name: Test (unit)
-            run: pnpm run test:unit -u
+            run: vp run test:unit -u
 
           - name: Lint (code)
-            run: pnpm run lint --fix
+            run: vp run lint --fix
 
       - name: Assert bundle size (renovate)
         if: ${{ contains(github.head_ref, 'renovate') }}
-        run: pnpm run test:bundle
+        run: vp run test:bundle
 
       - name: Update bundle size (renovate)
         if: failure()
         run: |
-          pnpm run test:bundle -u
-          pnpm dedupe
+          vp run test:bundle -u
+          vp dedupe
 
       - name: Update bundle size
         if: ${{ !contains(github.head_ref, 'renovate') }}
-        run: pnpm run test:bundle -u
+        run: vp run test:bundle -u
 
       - uses: autofix-ci/action@c5b2d67aa2274e7b5a18224e8171550871fc7e4a # v1.3.4
-        if: ${{ !cancelled() }}

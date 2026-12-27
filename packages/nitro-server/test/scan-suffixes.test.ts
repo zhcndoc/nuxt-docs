@@ -7,13 +7,14 @@ import type { Nuxt } from '@nuxt/schema'
 import type { NitroConfig } from 'nitro/types'
 
 import { findRejectedScanSuffixes, loadParseScanPath, setupScanSuffixes } from '../src/scan-suffixes.ts'
+import { resolveNitroLegacyOptions } from '../src/compat.ts'
 import { nitroBuildDiagnostics } from '../src/diagnostics.ts'
 
 afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function silence (code: 'NUXT_B9014') {
+function silence (code: 'NUXT_B9013' | 'NUXT_B9014') {
   return vi.spyOn(nitroBuildDiagnostics, code).mockImplementation(() => ({}) as any)
 }
 
@@ -67,6 +68,8 @@ describe('findRejectedScanSuffixes', () => {
       'server/api/users.recent.ts',
       'server/plugins/sentry.server.ts',
       'server/tasks/db.migrate.ts',
+      'server/modules/feature.flags.ts',
+      'server/modules/nested/deep.module.ts',
       'server/middleware/auth.get.ts',
     ])
     const parse = (await loadParseScanPath())!
@@ -77,6 +80,7 @@ describe('findRejectedScanSuffixes', () => {
       ['server/api/users.recent.ts', 'recent'],
       ['server/middleware/auth.get.ts', 'get'],
       ['server/middleware/canonical-redirects.global.ts', 'global'],
+      ['server/modules/feature.flags.ts', 'flags'],
       ['server/plugins/sentry.server.ts', 'server'],
       ['server/routes/.well-known/site.standard.publication.get.ts', 'publication'],
     ])
@@ -94,7 +98,6 @@ describe('findRejectedScanSuffixes', () => {
       'server/routes/types.d.ts',
       'server/routes/notes.global.md',
       'server/utils/format.date.ts',
-      'server/modules/feature.flags.ts',
     ])
 
     expect(findRejectedScanSuffixes(createNuxt(rootDir), { scanDirs: [join(rootDir, 'server')] }, (await loadParseScanPath())!)).toEqual([])
@@ -142,12 +145,12 @@ describe('findRejectedScanSuffixes', () => {
 
 describe('setupScanSuffixes', () => {
   it('adds the rejected suffixes to `scanSuffixes` with `nitroLegacy.config`, after the user\'s own', async () => {
-    const kept = vi.fn()
+    const kept = silence('NUXT_B9013')
     const rejected = silence('NUXT_B9014')
     const rootDir = createProject([...npmxFiles, 'server/routes/feed.custom.ts', 'server/middleware/other.global.ts'])
     const nitroConfig: NitroConfig = { rootDir, serverDir: join(rootDir, 'server'), scanDirs: [join(rootDir, 'server')], scanSuffixes: ['custom'] }
 
-    await setupScanSuffixes(createNuxt(rootDir), nitroConfig, kept)
+    await setupScanSuffixes(createNuxt(rootDir), nitroConfig, resolveNitroLegacyOptions(true).config)
 
     expect(nitroConfig.scanSuffixes).toEqual(['custom', 'global', 'publication'])
     expect(rejected).not.toHaveBeenCalled()
@@ -163,12 +166,12 @@ describe('setupScanSuffixes', () => {
   })
 
   it('leaves `scanSuffixes` alone without `nitroLegacy.config`, and says which files nitro rejects', async () => {
-    const kept = vi.fn()
+    const kept = silence('NUXT_B9013')
     const rejected = silence('NUXT_B9014')
     const rootDir = createProject(npmxFiles)
     const nitroConfig: NitroConfig = { rootDir, serverDir: join(rootDir, 'server'), scanDirs: [join(rootDir, 'server')] }
 
-    await setupScanSuffixes(createNuxt(rootDir), nitroConfig)
+    await setupScanSuffixes(createNuxt(rootDir), nitroConfig, resolveNitroLegacyOptions({ config: false }).config)
 
     expect(nitroConfig.scanSuffixes).toBeUndefined()
     expect(kept).not.toHaveBeenCalled()
@@ -177,12 +180,12 @@ describe('setupScanSuffixes', () => {
   })
 
   it('reports nothing for names nitro accepts', async () => {
-    const kept = vi.fn()
+    const kept = silence('NUXT_B9013')
     const rejected = silence('NUXT_B9014')
     const rootDir = createProject(['server/routes/robots.txt.ts', 'server/api/hello.get.ts'])
     const nitroConfig: NitroConfig = { rootDir, serverDir: join(rootDir, 'server'), scanDirs: [join(rootDir, 'server')] }
 
-    for (const keep of [kept, undefined]) {
+    for (const keep of [true, false]) {
       await setupScanSuffixes(createNuxt(rootDir), nitroConfig, keep)
     }
 
@@ -192,19 +195,19 @@ describe('setupScanSuffixes', () => {
   })
 
   it('covers the server directory of every layer', async () => {
-    const kept = vi.fn()
+    const kept = silence('NUXT_B9013')
     const rootDir = createProject(['server/middleware/stamp.global.ts', 'layer/server/api/feed.atom.get.ts', 'layer/server/api/feed.custom.get.ts'])
     const layerDir = join(rootDir, 'layer')
     const nitroConfig: NitroConfig = { rootDir, serverDir: 'server', scanDirs: [join(rootDir, 'server'), join(layerDir, 'server')] }
 
-    await setupScanSuffixes(createNuxt(rootDir), nitroConfig, kept)
+    await setupScanSuffixes(createNuxt(rootDir), nitroConfig, true)
 
     expect(nitroConfig.scanSuffixes).toEqual(['custom', 'global'])
     expect(kept.mock.calls[0]![0]).toMatchObject({ count: 2 })
   })
 
   describe('in development', () => {
-    async function setupDev (keep?: (report: unknown) => void, files: string[] = []) {
+    async function setupDev (keep: boolean, files: string[] = []) {
       const rootDir = createProject(files)
       const nuxt = createNuxt(rootDir, { dev: true })
       const nitroConfig: NitroConfig = { rootDir, serverDir: join(rootDir, 'server'), scanDirs: [join(rootDir, 'server')] }
@@ -222,8 +225,8 @@ describe('setupScanSuffixes', () => {
     }
 
     it('keeps the suffix of a file added while the server runs, and has nitro rescan', async () => {
-      const kept = vi.fn()
-      const { nitro, reload, add } = await setupDev(kept)
+      const kept = silence('NUXT_B9013')
+      const { nitro, reload, add } = await setupDev(true)
 
       await add('server/middleware/stamp.global.ts')
       await add('server/routes/sitemap.xml.ts')
@@ -241,7 +244,7 @@ describe('setupScanSuffixes', () => {
 
     it('says what to do about a file added while the server runs, without `nitroLegacy.config`', async () => {
       const rejected = silence('NUXT_B9014')
-      const { nitro, reload, add } = await setupDev(undefined, ['server/middleware/stamp.global.ts'])
+      const { nitro, reload, add } = await setupDev(false, ['server/middleware/stamp.global.ts'])
       rejected.mockClear()
 
       await add('server/middleware/stamp.global.ts')

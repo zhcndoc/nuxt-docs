@@ -21,9 +21,7 @@ describe('useCookie without CookieStore', () => {
 
     expect(reader.value).toBe('value')
     writer.value = null
-    await vi.waitFor(() => expect(reader.value).toBeUndefined())
-    writer.value = 'again'
-    await vi.waitFor(() => expect(reader.value).toBe('again'))
+    await vi.waitFor(() => expect(reader.value).toBeNull())
     writer.value = undefined
     await vi.waitFor(() => expect(reader.value).toBeUndefined())
     expect(encode.mock.calls.every(([value]) => typeof value === 'string')).toBe(true)

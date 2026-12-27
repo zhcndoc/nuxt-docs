@@ -1,5 +1,6 @@
 import type { BuildProgress, Channel, LogEntry, ProblemMeta } from 'my-bad/channel'
 import type { ErrorReport } from 'my-bad'
+import type { NuxtOptions } from 'nuxt/schema'
 
 /** Base path the dev server owning the channel serves it at. */
 export const ERROR_CHANNEL_ENV = 'NUXT_DEV_ERROR_CHANNEL'
@@ -61,6 +62,15 @@ export interface ErrorChannelAccess {
   root?: string[] | false
   /** Hosts a browser may address the channel through, besides loopback ones. */
   allowedHosts?: string[] | true
+}
+
+/**
+ * The hosts `devServer.allowedHosts` and `vite.server.allowedHosts` allow, along with `resolved`, the
+ * hosts the running Vite server allows once its plugins have configured it.
+ */
+export function resolveDevAllowedHosts (options: Pick<NuxtOptions, 'devServer' | 'vite'>, resolved?: string[] | true): string[] | true {
+  const hosts = [options.devServer.allowedHosts, options.vite?.server?.allowedHosts, resolved]
+  return hosts.includes(true) ? true : [...new Set(hosts.flatMap(host => Array.isArray(host) ? host : []))]
 }
 
 let channelAccess: ErrorChannelAccess = {}
@@ -201,10 +211,6 @@ function createOwnedChannel (channel: Channel): Channel {
     },
     get problems () {
       return channel.problems
-    },
-    close () {
-      broadcast.close()
-      channel.close()
     },
   }
 }

@@ -8,7 +8,6 @@ import { bundlerDiagnostics } from '@nuxt/kit/internal'
 import { createRsbuild } from '@rsbuild/core'
 import type { RsbuildPlugin } from '@rsbuild/core'
 
-import { withDiagnosticsAsync } from '../../../test/capture-console.ts'
 import { resolveRsbuildConfig } from '../src/config.ts'
 import { resolveTypeCheckPlugin } from '../src/plugins/optional.ts'
 
@@ -83,7 +82,7 @@ describe('resolveTypeCheckPlugin', () => {
   })
 
   it('fails a production build when no tsconfig can be found', async () => {
-    await withDiagnosticsAsync(() => expect(resolveTypeCheckPlugin(createNuxt(project([]), false))).rejects.toMatchObject({ code: 'NUXT_B7041' }), 'NUXT_B7041')
+    await expect(resolveTypeCheckPlugin(createNuxt(project([]), false))).rejects.toMatchObject({ code: 'NUXT_B7041' })
   })
 
   it('skips type checking when typescript is missing', async () => {
@@ -99,7 +98,7 @@ describe('resolveTypeCheckPlugin', () => {
   it('fails a production build when typescript is missing', async () => {
     missingPackages = ['typescript']
 
-    await withDiagnosticsAsync(() => expect(resolveTypeCheckPlugin(createNuxt(project(['tsconfig.json']), false))).rejects.toMatchObject({ code: 'NUXT_B7040' }), 'NUXT_B7040')
+    await expect(resolveTypeCheckPlugin(createNuxt(project(['tsconfig.json']), false))).rejects.toMatchObject({ code: 'NUXT_B7040' })
   })
 })
 

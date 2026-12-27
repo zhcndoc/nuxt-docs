@@ -1,9 +1,9 @@
 <template>
   <div>
     <a
-      id="asset-link"
-      href="/price/100.png"
-    >asset</a>
+      id="malformed-link"
+      href="/price/100%"
+    >malformed</a>
     <a
       id="query-link"
       href="/blog/crawled?page=2"

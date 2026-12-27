@@ -287,7 +287,7 @@ export class SSRStylesPlugin {
     const { webpack } = compilation.compiler
     const stage = webpack.Compilation.PROCESS_ASSETS_STAGE_SUMMARIZE
     compilation.hooks.processAssets.tap({ name: 'SSRStylesPlugin', stage }, () => {
-      const nitro = this.nuxt.runWithContext(useNitro)
+      const nitro = useNitro()
       // Start with client CSS as baseline, then add server-specific CSS from bundle parsing
       // Client CSS includes styles from mini-css-extract-plugin that may not appear in server bundle
       const collected = new Map<string, Set<string>>(this.clientCSSByIssuer)
@@ -345,7 +345,7 @@ export class SSRStylesPlugin {
         const needsBuildAssets = transformed.some(t => t.needsBuildAsset)
         const imports: string[] = []
         if (needsPublicAssets || needsBuildAssets) {
-          const names: string[] = []
+          const names = [] as string[]
           if (needsBuildAssets) { names.push('buildAssetsURL') }
           if (needsPublicAssets) { names.push('publicAssetsURL') }
           imports.push(`import { ${names.join(', ')} } from '#internal/nuxt/paths'`)
@@ -368,11 +368,10 @@ export class SSRStylesPlugin {
       ].join('\n')
 
       compilation.emitAsset('styles.mjs', new rawSource(stylesSource))
-      const stylesPath = resolve(compilation.options.output.path || resolve(this.nuxt.options.buildDir, 'dist/server'), 'styles.mjs')
+      const stylesPath = resolve(compilation.outputOptions.path || resolve(this.nuxt.options.buildDir, 'dist/server'), 'styles.mjs')
       setBuildOutput('ssrStyles', () => [
         `export { default } from ${JSON.stringify(pathToFileURL(stylesPath).href)}`,
         'export const inlinedCSS = {}',
-        'export const styleDeps = {}',
       ].join('\n'), this.nuxt)
 
       const entryIds = Array.from(this.chunksWithInlinedCSS).filter(id => entryModules.has(id))

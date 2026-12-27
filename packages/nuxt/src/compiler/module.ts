@@ -1,6 +1,6 @@
 import { addBuildPlugin, defineNuxtModule, resolveFiles, resolvePath } from '@nuxt/kit'
 import { buildDiagnostics, isWithinDir } from '@nuxt/kit/internal'
-import type { CompilerScanDir, KeyedFunction, NuxtOptions } from '@nuxt/schema'
+import type { CompilerScanDir, KeyedFunction, NuxtCompilerOptions } from '@nuxt/schema'
 import type { ScanPlugin, ScanPluginFilter } from './types.ts'
 import { resolve } from 'pathe'
 import { DECLARATION_EXTENSIONS, isDirectorySync, linkToAlias, normalizeExtension, toArray } from '../utils.ts'
@@ -11,12 +11,15 @@ import type { KeyedFunctionFactoriesScanResult } from './plugins/keyed-function-
 import type { Unimport } from 'unimport'
 import { KeyedFunctionsPlugin } from './plugins/keyed-functions.ts'
 
-export default defineNuxtModule<NuxtOptions['compiler']>({
+export default defineNuxtModule<Partial<NuxtCompilerOptions>>({
   meta: {
     name: 'nuxt:compiler',
     configKey: 'compiler',
   },
-  setup (options, nuxt) {
+  defaults: {
+    scan: true,
+  },
+  setup (_options, nuxt) {
     let unimport: Unimport | undefined
     nuxt.hook('imports:context', (ctx) => {
       unimport = ctx
@@ -28,40 +31,26 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
     let normalizedKeyedFunctions: KeyedFunction[] = []
 
     nuxt.hook('build:before', async () => {
-      // TODO: remove the merge in Nuxt 6
-      const keyedFunctionFactories = mergeKeyedOption(
-        nuxt.options.optimization.keyedFunctionFactories,
-        // eslint-disable-next-line @typescript-eslint/no-deprecated
-        nuxt.options.optimization.keyedComposableFactories,
-      )
-
       // Replace keyed function factory compiler macro placeholders with actual factories.
       addBuildPlugin(KeyedFunctionFactoriesPlugin({
-        factories: keyedFunctionFactories,
+        factories: nuxt.options.optimization.keyedComposableFactories,
         alias: nuxt.options.alias,
         getAutoImports: () => unimport?.getImports() || Promise.resolve([]),
       }))
 
       // Scan user composables directories for factory-created keyed functions
-      if (options.scan) {
+      if (_options.scan) {
         const scanPlugin = KeyedFunctionFactoriesScanPlugin({
-          factories: keyedFunctionFactories,
+          factories: nuxt.options.optimization.keyedComposableFactories,
           alias: nuxt.options.alias,
         })
         scanResult = scanPlugin.result
         await runScanPlugins([scanPlugin])
       }
 
-      // TODO: remove the merge in Nuxt 6
-      const keyedFunctions = mergeKeyedOption(
-        nuxt.options.optimization.keyedFunctions,
-        // eslint-disable-next-line @typescript-eslint/no-deprecated
-        nuxt.options.optimization.keyedComposables,
-      )
-
       // Add keys for useFetch, useAsyncData, etc.
       // Maintained as a mutable list so HMR can add/remove entries
-      normalizedKeyedFunctions = await Promise.all(keyedFunctions.map(async ({ source, ...rest }) => ({
+      normalizedKeyedFunctions = await Promise.all(nuxt.options.optimization.keyedComposables.map(async ({ source, ...rest }) => ({
         ...rest,
         source: await resolvePath(source, { fallbackToOriginal: true }),
       })))
@@ -71,6 +60,7 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
         getKeyedFunctions: () => normalizedKeyedFunctions,
         alias: nuxt.options.alias,
         rootDir: nuxt.options.rootDir,
+        appDir: nuxt.options.appDir,
         dev: nuxt.options.dev,
       }))
     })
@@ -155,7 +145,7 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
     }
 
     // HMR: incrementally re-scan files when composable directories change
-    if (nuxt.options.dev && options.scan) {
+    if (nuxt.options.dev && _options.scan) {
       nuxt.hook('builder:watch', async (event, relativePath) => {
         if (!scanResult || !['add', 'change', 'unlink'].includes(event)) { return }
 
@@ -212,13 +202,6 @@ export default defineNuxtModule<NuxtOptions['compiler']>({
     }
   },
 })
-
-function mergeKeyedOption<T> (current: T[] | undefined, legacy: T[] | undefined): T[] {
-  if (!legacy || legacy === current) {
-    return current ?? []
-  }
-  return current ? [...legacy, ...current] : legacy
-}
 
 function matchFilter (input: string, filter: ScanPluginFilter) {
   if (typeof filter === 'function') { return filter(input) }

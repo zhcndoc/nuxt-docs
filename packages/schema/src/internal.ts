@@ -17,7 +17,6 @@ export type {
 } from './types/nuxt.ts'
 
 export type {
-  AppConfigSchemaEntry,
   RuntimeConfigSchemaEntry,
   RuntimeConfigSchemaNode,
   RuntimeConfigSchemaObject,

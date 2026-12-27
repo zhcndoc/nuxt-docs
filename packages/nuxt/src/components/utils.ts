@@ -34,7 +34,7 @@ export function installComponentModule (component: Component, importer: string, 
   if (!nuxt.options.dev) {
     throw componentDiagnostics.NUXT_B3004({ file: linkToAlias(importer, nuxt), component: component.pascalName, requiredModule: internalInstall }, { method: 'error' })
   }
-  installNuxtModule(internalInstall, nuxt)
+  installNuxtModule(internalInstall)
 }
 
 /** Wrap the default export of a module so that the exported component is named `name`. */

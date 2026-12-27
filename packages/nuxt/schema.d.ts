@@ -9,7 +9,6 @@ import type {
   NuxtHooks as _NuxtHooks,
   NuxtOptions as _NuxtOptions,
   NuxtPage as _NuxtPage,
-  ServerPaths as _ServerPaths,
   ServerRoutes as _ServerRoutes,
   ServerTypes as _ServerTypes,
   SharedAppConfig as _SharedAppConfig,
@@ -46,6 +45,4 @@ declare module 'nuxt/schema' {
   interface ServerTypes extends _ServerTypes {}
   // eslint-disable-next-line @typescript-eslint/no-empty-object-type
   interface ServerRoutes extends _ServerRoutes {}
-  // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-  interface ServerPaths extends _ServerPaths {}
 }

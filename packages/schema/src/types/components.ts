@@ -1,5 +1,5 @@
 import type { CompilerScanDir } from './compiler.ts'
-import type { AugmentProperty, VueExtension } from './utils.ts'
+import type { AugmentProperty, VueExtension } from '../utils/definition.ts'
 
 export interface ComponentMeta {
   /**
@@ -40,7 +40,7 @@ export interface Component {
   declarationPath?: string
   /**
    * Allow bypassing client/server transforms for internal Nuxt components like
-   * ServerPlaceholder and NuxtErrorBoundary.
+   * ServerPlaceholder and NuxtClientFallback.
    *
    * @internal
    */

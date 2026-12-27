@@ -24,7 +24,6 @@ export function serverPreset (ctx: WebpackConfigContext) {
   ctx.config.output!.filename = 'server.mjs'
 
   ctx.config.devtool = getDevtool(ctx.nuxt.options.sourcemap.server, ctx.isDev ? 'cheap-module-source-map' : 'source-map')
-  ctx.config.output!.devtoolModuleFilenameTemplate = '[absolute-resource-path]'
 
   ctx.config.optimization = {
     splitChunks: false,

@@ -85,15 +85,15 @@ export function recoverThrottledChanges (watcher: RecoverableWatcher): () => voi
     return tracked.has(parent) ? parent : undefined
   }
 
-  const track = (path: string, stats?: { mtimeMs?: number | bigint }) => {
+  const track = (path: string, stats?: { mtimeMs: number }) => {
     if (disposed) { return }
     const key = toKey(path)
-    if (stats?.mtimeMs != null) {
-      tracked.set(key, { mtimeMs: Number(stats.mtimeMs), path })
+    if (stats) {
+      tracked.set(key, { mtimeMs: stats.mtimeMs, path })
       return
     }
     void stat(key).then((s) => {
-      if (!disposed) { tracked.set(key, { mtimeMs: Number(s.mtimeMs), path }) }
+      if (!disposed) { tracked.set(key, { mtimeMs: s.mtimeMs, path }) }
     }, () => {})
   }
 
@@ -131,9 +131,8 @@ export function recoverThrottledChanges (watcher: RecoverableWatcher): () => voi
         if (disposed) { return }
         const previous = tracked.get(file)
         if (!previous) { return }
-        const mtimeMs = Number(stats.mtimeMs)
-        tracked.set(file, { mtimeMs, path: previous.path })
-        if (mtimeMs - previous.mtimeMs <= MTIME_EPSILON) { return }
+        tracked.set(file, { mtimeMs: stats.mtimeMs, path: previous.path })
+        if (stats.mtimeMs - previous.mtimeMs <= MTIME_EPSILON) { return }
         watcher.emit('change', previous.path, stats)
         watcher.emit('all', 'change', previous.path, stats)
       }, () => {})

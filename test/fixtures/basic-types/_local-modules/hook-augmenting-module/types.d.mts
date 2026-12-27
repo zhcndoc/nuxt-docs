@@ -1,8 +1,3 @@
-import type { NuxtModule } from '@nuxt/schema'
-
-declare const hookAugmentingModule: NuxtModule
-export default hookAugmentingModule
-
 declare module '@nuxt/schema' {
   interface NuxtHooks {
     /**
@@ -26,3 +21,5 @@ declare module 'nuxt/schema' {
     hookAugmentingModule?: { enabled: boolean }
   }
 }
+
+export {}

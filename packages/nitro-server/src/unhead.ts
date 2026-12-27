@@ -7,7 +7,7 @@ const UNHEAD_IMPORT_RE = /^unhead(?:\/|$)/
  * copy of `unhead` the Nuxt runtime renders with, even when another copy is closer to the importer.
  */
 export function unheadDedupePlugin (appDir: string) {
-  const nuxtImporter = join(appDir, 'index.mjs')
+  const nuxtImporter = join(appDir, 'index.js')
   return {
     name: 'nuxt:unhead:dedupe',
     resolveId: {

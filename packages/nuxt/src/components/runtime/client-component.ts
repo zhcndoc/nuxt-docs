@@ -2,13 +2,12 @@ import { createCommentVNode, getCurrentInstance, h, onMounted, provide, shallowR
 import type { AsyncComponentLoader, Component, ComponentOptions } from 'vue'
 import { isPromise } from '@vue/shared'
 import { useNuxtApp } from '#app/nuxt'
+import { clientNodePlaceholder } from '#build/nuxt.config.mjs'
 import ServerPlaceholder from '#app/components/server-placeholder'
 import { clientOnlySymbol } from '#app/components/client-only'
-import { wrapVaporComponent } from '#app/components/utils'
-import { vapor } from '#build/nuxt.config.mjs'
 
 function createPlaceholder () {
-  return createCommentVNode('placeholder')
+  return clientNodePlaceholder ? createCommentVNode('placeholder') : h('div')
 }
 
 /* @__NO_SIDE_EFFECTS__ */
@@ -30,15 +29,9 @@ export async function createClientPage (loader?: AsyncComponentLoader): Promise<
 
 const cache = new WeakMap()
 
-function pageToClientOnly<T extends ComponentOptions> (component: T): Component {
+function pageToClientOnly<T extends ComponentOptions> (component: T) {
   if (cache.has(component)) {
     return cache.get(component)
-  }
-
-  if (vapor && component.__vapor) {
-    const wrapper = pageToClientOnly(wrapVaporComponent(component))
-    cache.set(component, wrapper)
-    return wrapper
   }
 
   const clone = { ...component }
@@ -50,9 +43,10 @@ function pageToClientOnly<T extends ComponentOptions> (component: T): Component 
       : createPlaceholder()
   } else {
     // handle runtime-compiler template
+    const placeholderTemplate = clientNodePlaceholder ? '<!--placeholder-->' : '<div></div>'
     clone.template &&= `
       <template v-if="mounted$">${component.template}</template>
-      <template v-else><!--placeholder--></template>
+      <template v-else>${placeholderTemplate}</template>
     `
   }
 

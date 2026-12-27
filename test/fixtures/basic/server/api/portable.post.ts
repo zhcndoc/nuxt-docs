@@ -1,4 +1,4 @@
-import { createError, defineEventHandler, deleteCookie, getCookie, getQuery, getRequestHeader, getRequestURL, readBody, setCookie, setResponseStatus, useRuntimeConfig } from 'nuxt/server'
+import { createError, deleteCookie, getCookie, getQuery, getRequestHeader, getRequestURL, readBody, setCookie, setResponseStatus, useRuntimeConfig } from 'nuxt/server'
 
 export default defineEventHandler(async (event) => {
   const { fail } = getQuery<{ fail?: string }>(event)

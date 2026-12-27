@@ -100,78 +100,52 @@ export function extractMetadata (code: string, loader = 'ts' as 'ts' | 'tsx') {
 }
 
 function parseMetadata (code: string, loader: 'ts' | 'tsx') {
-  if (!code.includes('defineNuxtPlugin') && !code.includes('definePayloadPlugin') && !code.includes('\\u')) {
-    return {}
-  }
+  let meta: ExtractedPluginMeta = {}
+  let fallback: FallbackReport | undefined
+  const onFallback = (report: FallbackReport) => { fallback ||= report }
   const { program } = parseModule(code, `file.${loader}`)
   const constants = collectConstants(program)
-  const run = (scopeTracker?: ScopeTracker) => {
-    let meta: ExtractedPluginMeta = {}
-    let fallback: FallbackReport | undefined
-    let needsScopeTracker = false
-    const onFallback = (report: FallbackReport) => { fallback ||= report }
-    const wrappers = new Map<string, string>()
-    const constantsInScope: Constants = {
-      values: constants,
-      isShadowed: (name) => {
-        if (scopeTracker) {
-          return !!scopeTracker.getDeclaration(name)?.scope
-        }
-        if (constants.has(name)) {
-          needsScopeTracker = true
-        }
-        return false
-      },
+  const wrappers = new Map<string, string>()
+  const scopeTracker = new ScopeTracker({ preserveExitedScopes: true })
+  walk(program, { scopeTracker })
+  scopeTracker.freeze()
+  const constantsInScope: Constants = { values: constants, isShadowed: name => !!scopeTracker.getDeclaration(name)?.scope }
+  walk(program, { scopeTracker, enter: (node) => {
+    if (node.type === 'ImportSpecifier' && node.imported.type === 'Identifier' && PLUGIN_WRAPPERS.has(node.imported.name)) {
+      wrappers.set(node.local.name, node.imported.name)
     }
-    walk(program, {
-      ...(scopeTracker ? { scopeTracker } : {}),
-      enter: (node) => {
-        if (node.type === 'ImportSpecifier' && node.imported.type === 'Identifier' && PLUGIN_WRAPPERS.has(node.imported.name)) {
-          wrappers.set(node.local.name, node.imported.name)
-        }
-        if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier') { return }
+    if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier') { return }
 
-        const name = wrappers.get(node.callee.name) || (PLUGIN_WRAPPERS.has(node.callee.name) ? node.callee.name : undefined)
-        if (!name) { return }
+    const name = wrappers.get(node.callee.name) || (PLUGIN_WRAPPERS.has(node.callee.name) ? node.callee.name : undefined)
+    if (!name) { return }
 
-        if (name === 'definePayloadPlugin') {
-          meta.order = internalOrderMap['user-revivers']
-        }
+    if (name === 'definePayloadPlugin') {
+      meta.order = internalOrderMap['user-revivers']
+    }
 
-        const metaArg = node.arguments[1] && unwrapExpression(node.arguments[1])
-        if (metaArg) {
-          if (metaArg.type !== 'ObjectExpression') {
-            throw metadataError(sources => pluginDiagnostics.NUXT_B2001({ name, type: metaArg.type, sources }))
-          }
-          meta = extractMetaFromObject(metaArg.properties, constantsInScope, onFallback)
-        }
+    const metaArg = node.arguments[1] && unwrapExpression(node.arguments[1])
+    if (metaArg) {
+      if (metaArg.type !== 'ObjectExpression') {
+        throw metadataError(sources => pluginDiagnostics.NUXT_B2001({ name, type: metaArg.type, sources }))
+      }
+      meta = extractMetaFromObject(metaArg.properties, constantsInScope, onFallback)
+    }
 
-        const plugin = node.arguments[0] && unwrapExpression(node.arguments[0])
-        if (plugin?.type === 'ObjectExpression') {
-          meta = defu(extractMetaFromObject(plugin.properties, constantsInScope, onFallback), meta)
-        } else if (plugin && plugin.type !== 'ArrowFunctionExpression' && plugin.type !== 'FunctionExpression') {
-          onFallback(sources => pluginDiagnostics.NUXT_B2013({ name, type: plugin.type, sources }))
-          meta._metaUnknown = true
-        }
+    const plugin = node.arguments[0] && unwrapExpression(node.arguments[0])
+    if (plugin?.type === 'ObjectExpression') {
+      meta = defu(extractMetaFromObject(plugin.properties, constantsInScope, onFallback), meta)
+    } else if (plugin && plugin.type !== 'ArrowFunctionExpression' && plugin.type !== 'FunctionExpression') {
+      onFallback(sources => pluginDiagnostics.NUXT_B2013({ name, type: plugin.type, sources }))
+      meta._metaUnknown = true
+    }
 
-        meta.order ||= orderMap[meta.enforce || 'default'] || orderMap.default
-        delete meta.enforce
-      },
-    })
-    return { meta, fallback, needsScopeTracker }
+    meta.order ||= orderMap[meta.enforce || 'default'] || orderMap.default
+    delete meta.enforce
+  } })
+  if (meta._metaUnknown && fallback) {
+    fallbackReports.set(meta, fallback)
   }
-
-  let result = run()
-  if (result.needsScopeTracker) {
-    const scopeTracker = new ScopeTracker({ preserveExitedScopes: true })
-    walk(program, { scopeTracker })
-    scopeTracker.freeze()
-    result = run(scopeTracker)
-  }
-  if (result.meta._metaUnknown && result.fallback) {
-    fallbackReports.set(result.meta, result.fallback)
-  }
-  return result.meta
+  return meta
 }
 
 function unwrapExpression (node: ESTree.Expression | ESTree.SpreadElement): ESTree.Expression | ESTree.SpreadElement {

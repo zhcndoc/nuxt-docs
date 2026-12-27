@@ -23,8 +23,7 @@ export function createScanPluginContext (code: string, filePath: string) {
         return parseResult
       }
 
-      // `oxc-walker` types this with `oxc-parser`, which may be a different oxc version than `rolldown`
-      parseResult = parseAndWalk.call(null, code, filePath, args[0]) as ParseResult
+      parseResult = parseAndWalk.call(null, code, filePath, args[0])
       return parseResult
     },
     getParsedStaticImports: () => {

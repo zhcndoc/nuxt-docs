@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { dirname, extname, relative, resolve } from 'node:path'
+import { dirname, relative, resolve } from 'node:path'
 import process from 'node:process'
 
 interface PublicEntrypoint {
@@ -89,7 +89,7 @@ const entrypoints: Record<string, PublicEntrypoint> = {
     types: [],
   },
   // The runtime app: composables, components and the `NuxtApp` contract.
-  'packages/nuxt/dist/app/index.d.mts': {
+  'packages/nuxt/dist/app/index.d.ts': {
     types: [
       // vue core
       'vue',
@@ -113,7 +113,7 @@ const entrypoints: Record<string, PublicEntrypoint> = {
       'nostics',
     ],
   },
-  'packages/nuxt/dist/server/index.d.mts': {
+  'packages/nuxt/dist/server/index.d.ts': {
     types: [
       '@nuxt/schema',
       'nuxt/schema',
@@ -194,12 +194,6 @@ function resolveDeclaration (from: string, specifier: string) {
   const base = resolve(dirname(from), specifier.replace(/\.[mc]?js$/, ''))
   for (const candidate of ['.d.ts', '.d.mts', '.d.cts', '/index.d.ts', '/index.d.mts', '/index.d.cts']) {
     if (existsSync(base + candidate)) { return base + candidate }
-  }
-  // a file of another type, such as `./nuxt-time.vue`, is declared in `nuxt-time.d.vue.ts`
-  const extension = extname(base)
-  if (extension) {
-    const declaration = `${base.slice(0, -extension.length)}.d${extension}.ts`
-    if (existsSync(declaration)) { return declaration }
   }
 }
 

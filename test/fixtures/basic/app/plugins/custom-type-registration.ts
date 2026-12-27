@@ -1,9 +1,7 @@
-const blinkingText = { text: '<original-blink>' }
-
 export default definePayloadPlugin((nuxtApp) => {
-  definePayloadReducer('BlinkingText', data => data === blinkingText && '_')
+  definePayloadReducer('BlinkingText', data => data === '<original-blink>' && '_')
   definePayloadReviver('BlinkingText', () => '<revivified-blink>')
   if (import.meta.server) {
-    nuxtApp.payload.blinkable = blinkingText
+    nuxtApp.payload.blinkable = '<original-blink>'
   }
 })

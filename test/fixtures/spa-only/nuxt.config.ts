@@ -1,6 +1,4 @@
-import { withMatrix } from '../../matrix.ts'
-
-export default withMatrix({
+export default defineNuxtConfig({
   devtools: { enabled: false },
   routeRules: {
     '/admin/**': { ssr: false },

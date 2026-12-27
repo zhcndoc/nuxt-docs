@@ -4,7 +4,6 @@ import { defu } from 'defu'
 import type { Plugin } from 'postcss'
 import { getAddDependencyCommand, tryImportModule } from '@nuxt/kit'
 import { bundlerDiagnostics, resolvePostcssPlugin, resolvePostcssPluginPath, sortPostcssPlugins } from '@nuxt/kit/internal'
-import type { WebpackOptions } from './config.ts'
 
 type PluginFactory = (opts: Record<string, any>) => Plugin
 
@@ -13,8 +12,8 @@ const isPureObject = (obj: unknown): obj is object => obj !== null && !Array.isA
 /** Every style rule loads the plugins, so each one is resolved, and offered for install, once per build. */
 const pluginFactories = new WeakMap<Nuxt, Map<string, Promise<PluginFactory | undefined>>>()
 
-export async function getPostcssConfig (nuxt: Nuxt, options: Pick<WebpackOptions, 'postcss' | 'cssSourceMap'>) {
-  if (!nuxt.options.postcss) {
+export async function getPostcssConfig (nuxt: Nuxt) {
+  if (!nuxt.options.webpack.postcss || !nuxt.options.postcss) {
     return false
   }
 
@@ -39,10 +38,10 @@ export async function getPostcssConfig (nuxt: Nuxt, options: Pick<WebpackOptions
     'postcss-url': {},
   }
 
-  const postcssOptions = defu({}, options.postcss?.postcssOptions, nuxt.options.postcss, {
+  const postcssOptions = defu({}, nuxt.options.postcss, {
     config: false,
     plugins: defaultPlugins,
-    sourceMap: options.cssSourceMap,
+    sourceMap: nuxt.options.webpack.cssSourceMap,
   })
 
   const defaultPluginNames = new Set(Object.keys(defaultPlugins))
@@ -66,8 +65,8 @@ export async function getPostcssConfig (nuxt: Nuxt, options: Pick<WebpackOptions
   }
 
   return {
-    sourceMap: options.cssSourceMap,
-    ...options.postcss,
+    sourceMap: nuxt.options.webpack.cssSourceMap,
+    ...nuxt.options.webpack.postcss,
     postcssOptions,
   }
 }

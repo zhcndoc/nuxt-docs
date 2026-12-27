@@ -7,7 +7,6 @@ import { klona } from 'klona'
 import { parse as toAst } from 'acorn'
 
 import { useNuxt } from '@nuxt/kit'
-import { captureConsole } from '../../../test/capture-console.ts'
 import { PageMetaPlugin } from '../src/pages/plugins/page-meta.ts'
 import { augmentPages, normalizeRoutes } from '../src/pages/utils.ts'
 import { getRouteMeta as _getRouteMeta, defaultExtractionKeys, dynamicPageMetaCache, getDynamicMetaKeys, getDynamicPageMeta, shouldExtractSerializablePageMeta } from '../src/pages/page-meta-extraction.ts'
@@ -75,7 +74,7 @@ vi.mock('@nuxt/kit', async (original) => {
 const dynamic = (...keys: string[]) => new Set(keys)
 
 describe('page metadata', () => {
-  it.each<[description: string, contents: string, expected: Record<string, any>, extraKeys?: string[], diagnostics?: string[]]>([
+  it.each<[description: string, contents: string, expected: Record<string, any>, extraKeys?: string[]]>([
     ['an empty file', '', {}],
     ['a file without scripts', '<template><div>Hi</div></template>', {}],
     ['a file using `<Script*>` components', `
@@ -218,17 +217,11 @@ definePageMeta<PageMeta>({
     ['default keys, not into the page meta', setup(`definePageMeta({ alias: '/alias', bar: true })`), { alias: '/alias', meta: { bar: true } }, ['bar']],
     ['spread properties, as dynamic', setup(`definePageMeta({ ...common })`), { dynamic: dynamic('meta') }],
     ['computed keys, as dynamic', setup(`definePageMeta({ [name]: 'some-custom-name' })`), { dynamic: dynamic('meta') }],
-    ['an argument that is not an object literal, as dynamic', setup(`const meta = { name: 'some-custom-name' }\ndefinePageMeta(meta)`), { dynamic: dynamic('meta') }, [], ['NUXT_B4005']],
-    ['a macro call that is not a statement', setup(`if (condition) { void definePageMeta({ name: 'some-custom-name' }) }`), { name: 'some-custom-name' }, [], ['NUXT_B4007']],
+    ['an argument that is not an object literal, as dynamic', setup(`const meta = { name: 'some-custom-name' }\ndefinePageMeta(meta)`), { dynamic: dynamic('meta') }],
+    ['a macro call that is not a statement', setup(`if (condition) { void definePageMeta({ name: 'some-custom-name' }) }`), { name: 'some-custom-name' }],
     ['nothing for a mention of a macro name', setup(`// definePageMeta({ name: 'commented-out' })\nconst doc = 'call definePageMeta to set page metadata'`), {}],
-  ])('should extract %s', (_, contents, expected, extraKeys = [], diagnostics = []) => {
-    const logs = captureConsole()
-    try {
-      expect(getRouteMeta(contents, filePath, new Set(extraKeys))).toStrictEqual(expected)
-    } finally {
-      logs.restore()
-    }
-    logs.expectDiagnostics(diagnostics)
+  ])('should extract %s', (_, contents, expected, extraKeys = []) => {
+    expect(getRouteMeta(contents, filePath, new Set(extraKeys))).toStrictEqual(expected)
   })
 
   it.each(['js', 'jsx', 'ts', 'cts', 'mts', 'tsx', 'mjs', 'cjs'])('should extract metadata from .%s files', (ext) => {
@@ -303,40 +296,6 @@ describe('page metadata macro position', () => {
   ])('should warn when a macro is called %s', (_, contents, fnName, position) => {
     getRouteMeta(contents, uniquePath())
     expect(warn).toHaveBeenCalledWith({ fnName, file: expect.stringMatching(new RegExp(`\\.vue:${position}$`)) })
-  })
-})
-
-describe('page metadata known only at runtime', () => {
-  let warn: ReturnType<typeof vi.spyOn>
-
-  beforeEach(() => {
-    warn = vi.spyOn(pageDiagnostics, 'NUXT_B4038').mockReturnValue(undefined as never)
-  })
-
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
-
-  it.each([
-    ['an imported `path`', '{ path: PATH }', 'path', '2:18'],
-    ['a `path` with an expression', '{ path: `/${locale}/about` }', 'path', '2:18'],
-    ['a `path` getter', '{ get path () { return PATH } }', 'path', '2:18'],
-    ['a `path` before a spread', '{ path: \'/about\', ...shared }', 'path', '2:18'],
-    ['an imported `alias`', '{ alias: ALIAS }', 'alias', '2:18'],
-    ['an imported entry in `alias`', '{ alias: [\'/about\', ALIAS] }', 'alias', '2:18'],
-  ])('should warn about %s', (_, meta, key, position) => {
-    getRouteMeta(setup(`definePageMeta(${meta})`), uniquePath())
-    expect(warn).toHaveBeenCalledOnce()
-    expect(warn).toHaveBeenCalledWith({ key, file: expect.stringMatching(new RegExp(`\\.vue:${position}$`)) })
-  })
-
-  it.each([
-    ['literal values', '{ path: \'/about\', alias: [\'/info\'] }'],
-    ['a literal `path` after a spread', '{ ...shared, path: \'/about\' }'],
-    ['other runtime values', '{ name: NAME, redirect: () => \'/\', middleware: () => {} }'],
-  ])('should not warn about %s', (_, meta) => {
-    getRouteMeta(setup(`definePageMeta(${meta})`), uniquePath())
-    expect(warn).not.toHaveBeenCalled()
   })
 })
 
@@ -578,23 +537,11 @@ describe('rewrite page meta', () => {
   const transform = (sfc: string) => transformSFC(sfc, transformPlugin)
 
   it('should throw when multiple definePageMeta', () => {
-    const logs = captureConsole()
-    try {
-      expect(() => transform(setup(`definePageMeta({ name: 'hi' })\ndefinePageMeta({ layout: 'hi' })`))).toThrowErrorMatchingInlineSnapshot(`[NUXT_B4003: \`definePageMeta()\` is called 2 times in \`component.vue\`, but only one call is allowed.]`)
-    } finally {
-      logs.restore()
-    }
-    logs.expectDiagnostics('NUXT_B4003')
+    expect(() => transform(setup(`definePageMeta({ name: 'hi' })\ndefinePageMeta({ layout: 'hi' })`))).toThrowErrorMatchingInlineSnapshot(`[NUXT_B4003: \`definePageMeta()\` is called 2 times in \`component.vue\`, but only one call is allowed.]`)
   })
 
   it('should throw for await expressions', () => {
-    const logs = captureConsole()
-    try {
-      expect(() => transform(setup(`const asyncValue = await Promise.resolve('test')\ndefinePageMeta({ key: asyncValue })`))).toThrow('`await` expression is used in a variable referenced by `definePageMeta`')
-    } finally {
-      logs.restore()
-    }
-    logs.expectDiagnostics('NUXT_B4002')
+    expect(() => transform(setup(`const asyncValue = await Promise.resolve('test')\ndefinePageMeta({ key: asyncValue })`))).toThrow('`await` expression is used in a variable referenced by `definePageMeta`')
   })
 
   it('should extract metadata from vue components', () => {
@@ -1026,33 +973,26 @@ definePageMeta({
     contains?: string[]
     excludes?: string[]
     extraKeys?: string[]
-    diagnostics?: string[]
   }
 
-  function expectAgreement (script: string, { extracted, contains = [], excludes = [], extraKeys = [], diagnostics = [] }: AgreementCase, extractSerializable = false) {
-    const logs = captureConsole()
+  function expectAgreement (script: string, { extracted, contains = [], excludes = [], extraKeys = [] }: AgreementCase, extractSerializable = false) {
     const sfc = setup(script)
-    try {
-      const macro = transformSFC(sfc, createMacroPlugin({ extractedKeys: [...defaultExtractionKeys, ...extraKeys], extractSerializable }))
-      for (const text of contains) {
-        expect(macro).toContain(text)
-      }
-      for (const text of excludes) {
-        expect(macro).not.toContain(text)
-      }
-      expect(getRouteMeta(sfc, uniquePath(), new Set(extraKeys), { extractSerializable })).toEqual(extracted)
-    } finally {
-      logs.restore()
+    const macro = transformSFC(sfc, createMacroPlugin({ extractedKeys: [...defaultExtractionKeys, ...extraKeys], extractSerializable }))
+    for (const text of contains) {
+      expect(macro).toContain(text)
     }
-    logs.expectDiagnostics(diagnostics)
+    for (const text of excludes) {
+      expect(macro).not.toContain(text)
+    }
+    expect(getRouteMeta(sfc, uniquePath(), new Set(extraKeys), { extractSerializable })).toEqual(extracted)
   }
 
   it.each<[string, string, AgreementCase]>([
     ['keep a computed key whose name collides with an extracted key', `const name = 'title'\ndefinePageMeta({ [name]: 'some-title' })`, { extracted: { dynamic: dynamic('meta') }, contains: [`[name]: 'some-title'`] }],
     ['reshape an object layout even when `layout` is an extraction key', `definePageMeta({ layout: { name: 'admin', props: { collapsed: true } } })`, { extracted: { dynamic: dynamic('meta') }, contains: [`layout: 'admin'`, 'layoutProps: { collapsed: true }'], extraKeys: ['layout'] }],
     ['strip a quoted key that is extracted into the route record', `definePageMeta({ 'name': 'quoted-name' })`, { extracted: { name: 'quoted-name' }, excludes: ['quoted-name'] }],
-    ['extract from a call the transform also strips, whatever its position', `void definePageMeta({ name: 'voided-name' })`, { extracted: { name: 'voided-name' }, excludes: ['voided-name'], diagnostics: ['NUXT_B4007'] }],
-    ['keep the macro module when the argument is not an object literal', `const meta = { name: 'from-variable', title: 'hello' }\ndefinePageMeta(meta)`, { extracted: { dynamic: dynamic('meta') }, contains: ['const __nuxt_page_meta = meta'], diagnostics: ['NUXT_B4005'] }],
+    ['extract from a call the transform also strips, whatever its position', `void definePageMeta({ name: 'voided-name' })`, { extracted: { name: 'voided-name' }, excludes: ['voided-name'] }],
+    ['keep the macro module when the argument is not an object literal', `const meta = { name: 'from-variable', title: 'hello' }\ndefinePageMeta(meta)`, { extracted: { dynamic: dynamic('meta') }, contains: ['const __nuxt_page_meta = meta'] }],
     ['keep an object layout with sub-properties that cannot be reshaped', `const shared = { name: 'admin' }\ndefinePageMeta({ layout: { ...shared, props: { collapsed: true } } })`, { extracted: { dynamic: dynamic('meta') }, contains: ['...shared'], excludes: ['layoutProps'] }],
     ['extract the last occurrence of a duplicate key', `definePageMeta({ name: 'first', name: 'last' })`, { extracted: { name: 'last' }, excludes: ['first', 'last'] }],
     ['keep a getter whose name collides with an extracted key', `definePageMeta({ get name () { return 'from-getter' } })`, { extracted: { dynamic: dynamic('meta') }, contains: ['from-getter'] }],
@@ -1066,7 +1006,7 @@ definePageMeta({
     it.each<[string, string, AgreementCase]>([
       ['extract an unlisted serializable key into route meta', `definePageMeta({ title: 'hello', order: -2, tags: ['a', 'b'], nested: { deep: true } })`, { extracted: { meta: { title: 'hello', order: -2, tags: ['a', 'b'], nested: { deep: true } } }, contains: ['const __nuxt_page_meta = {'], excludes: ['hello'] }],
       ['fall back to the macro module for an unlisted key that is not serializable', `definePageMeta({ title: 'hello', validate: () => true })`, { extracted: { meta: { title: 'hello' }, dynamic: dynamic('meta') }, contains: ['validate'] }],
-      ['still mark a listed key as dynamic rather than runtime', `definePageMeta({ path: ref('/dynamic') })`, { extracted: { dynamic: dynamic('path') }, contains: [`ref('/dynamic')`], diagnostics: ['NUXT_B4038'] }],
+      ['still mark a listed key as dynamic rather than runtime', `definePageMeta({ path: ref('/dynamic') })`, { extracted: { dynamic: dynamic('path') }, contains: [`ref('/dynamic')`] }],
       ['not extract a duplicate route field whose last value is dynamic', `const dynamicName = ref('from-ref')\ndefinePageMeta({ name: 'static', name: dynamicName })`, { extracted: { dynamic: dynamic('name') }, contains: ['dynamicName'], excludes: [`'static'`] }],
       ['not extract a route field that a later spread may override', `const overrides = { name: 'runtime' }\ndefinePageMeta({ name: 'static', ...overrides })`, { extracted: { dynamic: dynamic('name', 'meta') }, contains: [`name: 'static'`, '...overrides'] }],
       ['invalidate only the known key of a following getter', `definePageMeta({ name: 'retained', title: 'static', get title () { return 'runtime' } })`, { extracted: { name: 'retained', dynamic: dynamic('meta') }, contains: ['get title'] }],

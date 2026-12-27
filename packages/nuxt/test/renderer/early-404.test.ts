@@ -4,46 +4,48 @@ import { addRoute, createRouter as createRou3Router } from 'rou3'
 import { compileRouterToString } from 'rou3/compiler'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { defineComponent, h } from 'vue'
-import { HTTPError } from 'nitro/h3'
 import type { H3Event } from 'nitro/h3'
 import type { NuxtPage } from 'nuxt/schema'
 
-import { captureConsole } from '../../../../test/capture-console.ts'
 import { collectRou3PagePatterns } from '../../src/pages/route-patterns.ts'
 import { encodeRoutePath, foldRouteCase, normalizeRouteRulePath } from '@nuxt/kit/internal'
 import { throwIfUnmatchedPagePath } from '../../src/runtime/server/renderer/early-404.ts'
-import { renderErrorResponse } from '../../src/runtime/server/renderer/error-page.ts'
-import type { NuxtRendererOptions, RendererRouteRules } from '../../src/runtime/server/renderer/runtime.ts'
+import type { NuxtRendererOptions } from '../../src/runtime/server/renderer/runtime.ts'
 
 const options = {
-  createError: init => new HTTPError(init),
-  createResponse: (body, init) => new Response(body, init),
-} as Pick<NuxtRendererOptions, 'createError' | 'createResponse'> as NuxtRendererOptions
+  createError: (init: { status: number, statusText?: string, data?: unknown, headers?: Record<string, string> }) => Object.assign(new Error(init.statusText), {
+    status: init.status,
+    data: init.data,
+    headers: init.headers ? new Headers(init.headers) : undefined,
+  }),
+} as unknown as NuxtRendererOptions
 
 const knownMatcher = (_method: string, path: string) => path === '/known' ? 1 : undefined
 let matcher: (method: string, path: string) => unknown = knownMatcher
 
 vi.mock('nuxt/internal/renderer-config', () => ({
-  NUXT_CSP: false,
   get NUXT_PAGE_MATCHER () {
     return matcher
   },
 }))
 
-function event (path: string, method = 'GET', headers?: HeadersInit) {
+function event (path: string, method = 'GET') {
   return {
     url: new URL(path, 'http://localhost'),
     req: { method },
-    res: { headers: new Headers(headers) },
-    context: {},
   } as unknown as H3Event
 }
 
-function errorFor (path: string, cache?: RendererRouteRules['cache'], target = event(path)) {
+function cacheControlFor (path: string, method?: string, maxAge?: number) {
+  return errorFor(path, method, maxAge)?.headers?.get('cache-control') ?? null
+}
+
+function errorFor (path: string, method?: string, maxAge?: number) {
+  const routeOptions = maxAge === undefined ? {} : { cache: { maxAge } }
   try {
-    throwIfUnmatchedPagePath(options, target, cache)
+    throwIfUnmatchedPagePath(options, event(path, method), routeOptions)
   } catch (error) {
-    return error as HTTPError<{ path: string }>
+    return error as { status: number, data: { path: string }, headers: Headers | undefined }
   }
   return undefined
 }
@@ -65,63 +67,15 @@ describe('throwIfUnmatchedPagePath', () => {
     const error = errorFor('/wp-login.php?redirect=1')
 
     expect(error?.status).toBe(404)
-    expect(error?.data?.path).toBe('/wp-login.php?redirect=1')
-  })
-})
-
-describe('early 404 error response cache-control', () => {
-  interface EarlyRequest {
-    method?: string
-    cache?: RendererRouteRules['cache']
-    headers?: HeadersInit
-    render?: (target: H3Event) => Response
-  }
-
-  const errorPage = (target: H3Event) => new Response('<html></html>', { headers: target.res.headers })
-
-  async function cacheControlFor ({ method, cache = { maxAge: 60 }, headers, render = errorPage }: EarlyRequest = {}) {
-    const target = event('/unknown', method, headers)
-    const error = errorFor('/unknown', cache, target)
-    const response = await renderErrorResponse(options, target, error, () => Promise.resolve(render(target)))
-    expect(response.status).toBe(404)
-    return response.headers.get('cache-control')
-  }
-
-  it('is the cache rule maxAge on GET and HEAD misses only', async () => {
-    expect(await cacheControlFor()).toBe('public, max-age=60')
-    expect(await cacheControlFor({ method: 'HEAD' })).toBe('public, max-age=60')
-    expect(await cacheControlFor({ method: 'POST' })).toBeNull()
-    expect(await cacheControlFor({ cache: { maxAge: 0 } })).toBeNull()
-    expect(await cacheControlFor({ cache: false })).toBeNull()
+    expect(error?.data.path).toBe('/wp-login.php?redirect=1')
   })
 
-  it('is the one server middleware set', async () => {
-    expect(await cacheControlFor({ headers: { 'cache-control': 'private, no-store' } })).toBe('private, no-store')
-  })
-
-  it('is the one the error page sets', async () => {
-    expect(await cacheControlFor({
-      render: (target) => {
-        target.res.headers.set('cache-control', 'private, no-store')
-        return errorPage(target)
-      },
-    })).toBe('private, no-store')
-  })
-
-  it('is the one server middleware set when the static error page is sent', async () => {
-    expect(await cacheControlFor({
-      headers: { 'cache-control': 'private, no-store' },
-      render: () => { throw new Error('error page failed') },
-    })).toBe('private, no-store')
-  })
-
-  it.each([
-    { maxAge: 60, varies: ['x-tenant'] },
-    { maxAge: 60, allowCookies: ['locale'] },
-    { maxAge: 60, allowAuthorization: true },
-    { maxAge: 60, sendCacheControl: false },
-  ])('is not set under a cache rule that varies by request or sends none: %o', async (cache) => {
-    expect(await cacheControlFor({ cache })).toBeNull()
+  it('advertises the cache rule maxAge on GET and HEAD misses only', () => {
+    expect(cacheControlFor('/unknown', 'GET', 60)).toBe('public, max-age=60')
+    expect(cacheControlFor('/unknown', 'HEAD', 60)).toBe('public, max-age=60')
+    expect(cacheControlFor('/unknown', 'POST', 60)).toBeNull()
+    expect(cacheControlFor('/unknown', 'GET', 0)).toBeNull()
+    expect(cacheControlFor('/unknown', 'GET')).toBeNull()
   })
 })
 
@@ -198,7 +152,6 @@ function compileMatcher (patterns: string[]) {
 
 describe('early 404 matching', () => {
   it('should let through every URL a page route can match', () => {
-    const logs = captureConsole()
     try {
       fc.assert(fc.property(fc.array(page, { minLength: 1, maxLength: 3 }), (pages) => {
         const patterns = collectRou3PagePatterns(pages)
@@ -215,8 +168,6 @@ describe('early 404 matching', () => {
       }), { numRuns: 500 })
     } finally {
       matcher = knownMatcher
-      logs.restore()
     }
-    logs.expectOnly([/^\[VUE_ROUTER_R(?:0090|0102|0104)\]/m])
   })
 })

@@ -29,7 +29,6 @@ const rules = {
   '/spa/**': { ssr: false, noScripts: true },
   '/old': { redirect: '/new' },
   '/moved/**': { redirect: { to: '/new', status: 301 } },
-  '/moved/kept': { redirect: false },
   '/blog/:slug': { prerender: true },
   '/blog/:slug/comments': { ssr: false },
   '/cached': { swr: 60 },
@@ -43,7 +42,7 @@ const rules = {
 
 function compileMatcher (baseURL: string) {
   const router = createRouteRulesRouter([{ route: '/**', method: '', data: { ssr: false } }], baseURL)
-  return new Function(`return ${router.compileToString()}`)() as (method: string, path: string) => Array<{ data: unknown }>
+  return new Function(`return ${router.compileToString({ matchAll: true })}`)() as (method: string, path: string) => Array<{ data: unknown }>
 }
 
 const paths = [
@@ -53,7 +52,6 @@ const paths = [
   '/spa/deep/page',
   '/old',
   '/moved/page',
-  '/moved/kept',
   '/blog/hello',
   '/blog/hello/comments',
   '/cached',

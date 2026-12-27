@@ -1,5 +1,4 @@
-import { resolveTypeImportSpecifier } from '@nuxt/kit/internal'
-import { WildcardParam } from 'fetchdts'
+import { relative } from 'pathe'
 import { compileRoutes } from 'fetchdts/compiler'
 import type { Route } from 'fetchdts/compiler'
 import type { Nuxt, NuxtPage, ServerRequestTypes, ServerRouteHandler, ServerRouteSegment } from 'nuxt/schema'
@@ -77,7 +76,8 @@ export function collectServerRoutes (handlers: ServerRouteHandler[]): ServerRout
 
 /** A reference to the handler's own type, which its request and response types are read from. */
 function handlerType (handlerFile: string, typesDir: string) {
-  return `typeof import(${JSON.stringify(resolveTypeImportSpecifier(handlerFile, typesDir))}).default`
+  const path = relative(typesDir, handlerFile).replace(/\.[cm]?[jt]sx?$/, '')
+  return `typeof import(${JSON.stringify(path)}).default`
 }
 
 /** The type of a handler's resolved response, as the client receives it. */
@@ -183,7 +183,7 @@ export function emitServerRoutesModule (opts: {
   const extractors = [...new Set([opts.requestTypes?.body, opts.requestTypes?.query, opts.requestTypes?.headers, opts.requestTypes?.response].filter(Boolean))]
 
   return [
-    compileRoutes([{ routes: [...opts.routes, ...opts.pages || []].filter(route => !route.segments.slice(0, -1).some(segment => segment === WildcardParam || (typeof segment === 'object' && segment.type === 'wildcard'))) }], {
+    compileRoutes([{ routes: [...opts.routes, ...opts.pages || []] }], {
       name: 'GeneratedServerRoutes',
       // `fetchdts` is not a dependency of user projects, so its vocabulary is named through the
       // re-exports in `#app/types`, which both the app and the server programs resolve

@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs'
-import { getLayerDirectories, tryUseNitro, tryUseNuxt } from '@nuxt/kit'
+import { tryUseNitro } from '@nuxt/kit'
 import { joinURL, withLeadingSlash, withTrailingSlash } from 'ufo'
 import { dirname, relative } from 'pathe'
 import { generateTransform, rolldownString } from 'rolldown-string'
@@ -83,10 +83,10 @@ export const PublicDirsPlugin = (options: VitePublicDirsPluginOptions): Plugin[]
       renderChunk: {
         // only chunks with a root-relative `url()` can reference a public asset
         filter: { code: CSS_URL_SINGLE_RE },
-        handler (code, chunk, outputOptions, meta?: unknown) {
+        handler (code, chunk) {
           if (!isInlineStyleId(chunk.facadeModuleId)) { return }
 
-          const s = rolldownString(code, chunk.fileName, meta)
+          const s = rolldownString(code, chunk.fileName)
           let offset = 0
           for (const token of jsTokens(code)) {
             const start = offset
@@ -102,12 +102,8 @@ export const PublicDirsPlugin = (options: VitePublicDirsPluginOptions): Plugin[]
             }
           }
 
-          if (!s.hasChanged()) {
-            return
-          }
-          s.prepend(`import { publicAssetsURL } from '#internal/nuxt/paths';`)
-          if (!outputOptions?.sourcemap) {
-            return { code: s.toString(), map: null }
+          if (s.hasChanged()) {
+            s.prepend(`import { publicAssetsURL } from '#internal/nuxt/paths';`)
           }
           return generateTransform(s, chunk.fileName)
         },
@@ -137,11 +133,9 @@ export const PublicDirsPlugin = (options: VitePublicDirsPluginOptions): Plugin[]
 const PUBLIC_ASSETS_RE = /[?#].*$/
 export function useResolveFromPublicAssets () {
   const nitro = tryUseNitro()
-  const nuxt = nitro ? undefined : tryUseNuxt()
-  const layerPublicAssets = nuxt ? getLayerDirectories(nuxt).map(dirs => ({ dir: dirs.public, baseURL: '/' })) : []
 
   function resolveFromPublicAssets (id: string) {
-    for (const dir of nitro?.options.publicAssets || layerPublicAssets) {
+    for (const dir of nitro?.options.publicAssets || []) {
       if (!id.startsWith(withTrailingSlash(dir.baseURL || '/'))) { continue }
       const path = id.replace(PUBLIC_ASSETS_RE, '').replace(withTrailingSlash(dir.baseURL || '/'), withTrailingSlash(dir.dir))
       if (existsSync(path)) {

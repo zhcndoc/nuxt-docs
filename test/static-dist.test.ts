@@ -13,6 +13,7 @@ describe.skipIf(!runsOnceInMatrix)('static build with nitro as a vite environmen
   beforeAll(async () => {
     rootDir = fileURLToPath(copyFixture('minimal', 'static-dist'))
     await buildInProcess(rootDir, {
+      experimental: { nitroViteEnvironment: true },
       nitro: { static: true },
       hooks: {
         async 'nitro:build:public-assets' (nitro) {

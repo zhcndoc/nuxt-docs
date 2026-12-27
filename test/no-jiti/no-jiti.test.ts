@@ -148,13 +148,13 @@ describe('jiti is not required', () => {
     expect(completed).toEqual(dirs)
   }, 120_000)
 
-  it('describes the app config schemas in a nuxt.config', async () => {
+  it('reads the JSDoc annotations in a nuxt.schema file', async () => {
     const cwd = join(repoRoot, 'test/fixtures/basic-types')
     const { exitCode, schemas, report } = await runWithoutJiti(kitSource, 'schema', [cwd])
     expect(exitCode, report).toBe(0)
     expect(schemas[0].properties.appConfig.properties.userConfig).toMatchObject({
-      description: 'This is an example app config defined in a schema',
-      anyOf: [{ type: 'number', const: 123 }, { type: 'number', const: 456 }],
+      title: 'This is an example app config defined in custom schema',
+      tsType: '123 | 456',
       default: 123,
     })
   }, 120_000)

@@ -15,9 +15,6 @@ declare module '@nuxt/schema' {
       format?: (value: string) => string
     }
   }
-  interface SharedAppConfig {
-    optionalTheme?: { primary: string, dark: boolean }
-  }
   interface CustomAppConfig {
     themed: {
       colors: { primary: string, neutral: string }

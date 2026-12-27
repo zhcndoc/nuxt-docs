@@ -1,10 +1,7 @@
-import { withMatrix } from '../../matrix.ts'
-
-export default withMatrix({
+export default defineNuxtConfig({
   devtools: { enabled: false },
-  routeRules: {
-    '/cached/**': { swr: 60 },
-    '/varied/**': { cache: { maxAge: 60, varies: ['x-tenant'] } },
+  experimental: {
+    staticRoutes: true,
   },
   compatibilityDate: 'latest',
 })

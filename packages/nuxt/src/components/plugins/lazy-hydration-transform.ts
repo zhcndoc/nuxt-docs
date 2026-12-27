@@ -4,6 +4,7 @@ import { camelCase, pascalCase } from 'scule'
 
 import { tryUseNuxt } from '@nuxt/kit'
 import { componentDiagnostics } from '@nuxt/kit/internal'
+import { parse, walk } from 'ultrahtml'
 import { ScopeTracker, parseAndWalk } from 'oxc-walker'
 import { VUE_ID_FILTER } from '../../core/utils/index.ts'
 import { findSFCScriptBlocks } from '../../core/utils/parse-utils.ts'
@@ -43,7 +44,6 @@ export const LazyHydrationTransformPlugin = (options: LoaderOptions) => createUn
         if (!template) {
           return
         }
-        const { parse, walk } = await import('ultrahtml')
         try {
           const ast = parse(template)
 

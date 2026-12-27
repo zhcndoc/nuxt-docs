@@ -40,8 +40,9 @@ export interface RejectedScanPath {
 /** Where `parseScanPath` lives in the `nitro` package. */
 const PARSE_SCAN_PATH_CHUNK = 'dist/_chunks/utils.mjs'
 
-export const SCANNED_FILE_RE = /\.(?:[cm]?[jt]s|[jt]sx)$/
-export const SCAN_IGNORE_RE = /\.(?:(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)|d\.[cm]?ts)$/
+const SCANNED_FILE_RE = /\.(?:[cm]?[jt]s|[jt]sx)$/
+const SCAN_IGNORE_RE = /\.(?:(?:test|spec)\.(?:[cm]?[jt]s|[jt]sx)|d\.[cm]?ts)$/
+const MODULE_ENTRY_RE = /^[^/]+(?:\/index\.[^/]+)?$/
 const SEGMENT_RE = /^[a-z]+$/
 
 /**
@@ -61,13 +62,14 @@ export async function loadParseScanPath (): Promise<ParseScanPath | undefined> {
   }
 }
 
-function scanTargets (options: ScanOptions): Array<{ dir: string, opts?: ScanPathOptions }> {
+function scanTargets (options: ScanOptions): Array<{ dir: string, opts?: ScanPathOptions, entriesOnly?: boolean }> {
   const routes = { method: true, env: true }
   return [
     { dir: options.apiDir || 'api', opts: routes },
     { dir: options.routesDir || 'routes', opts: routes },
     { dir: 'middleware' },
     { dir: 'plugins' },
+    { dir: 'modules', entriesOnly: true },
     ...options.experimental?.tasks ? [{ dir: 'tasks' }] : [],
   ]
 }
@@ -81,7 +83,7 @@ function toScannedFile (nuxt: Nuxt, options: ScanOptions, path: string): Scanned
         continue
       }
       const file = relative(root, path)
-      if (!SCANNED_FILE_RE.test(file) || SCAN_IGNORE_RE.test(file) || isIgnored(path, undefined, nuxt) || isNitroIgnored(options, scanDir, path)) {
+      if (!SCANNED_FILE_RE.test(file) || SCAN_IGNORE_RE.test(file) || (target.entriesOnly && !MODULE_ENTRY_RE.test(file)) || isIgnored(path, undefined, nuxt) || isNitroIgnored(options, scanDir, path)) {
         return
       }
       return { dir: target.dir, path: file, opts: target.opts }
@@ -93,7 +95,7 @@ function toScannedFile (nuxt: Nuxt, options: ScanOptions, path: string): Scanned
  * Whether a pattern in `nitro.ignore` matches the file, relative to the scan dir. Wildcards
  * here do not match dot segments, so a pattern can miss a file Nitro ignores.
  */
-export function isNitroIgnored (options: Pick<ScanOptions, 'ignore'>, scanDir: string, path: string): boolean {
+function isNitroIgnored (options: ScanOptions, scanDir: string, path: string): boolean {
   const file = relative(scanDir, path)
   return !!options.ignore?.some(pattern => typeof pattern === 'string' && pattern[0] !== '!' && matchesGlob(file, pattern))
 }
@@ -118,8 +120,9 @@ function isLinkToFile (path: string): boolean {
   }
 }
 
-function collectSuffixedFiles (nuxt: Nuxt, options: ScanOptions): Array<{ path: string, file: ScannedFile }> {
-  const candidates: Array<{ path: string, file: ScannedFile }> = []
+/** Every file in the scanned server directories with a suffix in its name that Nitro rejects. */
+export function findRejectedScanSuffixes (nuxt: Nuxt, options: ScanOptions, parse: ParseScanPath): RejectedScanPath[] {
+  const found: RejectedScanPath[] = []
   const seen = new Set<string>()
   for (const scanDir of options.scanDirs) {
     for (const target of scanTargets(options)) {
@@ -137,22 +140,11 @@ function collectSuffixedFiles (nuxt: Nuxt, options: ScanOptions): Array<{ path: 
         }
         seen.add(path)
         const file = toScannedFile(nuxt, options, path)
-        if (file) {
-          candidates.push({ path, file })
+        const suffix = file && rejectedSuffix(parse, options.scanSuffixes || [], file)
+        if (suffix) {
+          found.push({ path, suffix })
         }
       }
-    }
-  }
-  return candidates
-}
-
-/** Every file in the scanned server directories with a suffix in its name that Nitro rejects. */
-export function findRejectedScanSuffixes (nuxt: Nuxt, options: ScanOptions, parse: ParseScanPath, candidates = collectSuffixedFiles(nuxt, options)): RejectedScanPath[] {
-  const found: RejectedScanPath[] = []
-  for (const { path, file } of candidates) {
-    const suffix = rejectedSuffix(parse, options.scanSuffixes || [], file)
-    if (suffix) {
-      found.push({ path, suffix })
     }
   }
   return found.sort((a, b) => a.path.localeCompare(b.path))
@@ -169,33 +161,25 @@ function describe (nuxt: Nuxt, rejected: RejectedScanPath[]) {
 
 /**
  * Find the suffixes Nitro v3 rejects in the names of scanned server files. With `keep`,
- * they are added to `scanSuffixes`, as Nitro v2 kept them as part of the name, and passed
- * to `keep` to report; otherwise they are reported, and Nitro's own error stands.
+ * they are added to `scanSuffixes`, as Nitro v2 kept them as part of the name; otherwise
+ * they are reported, and Nitro's own error stands.
  *
  * Returns a callback that handles files added during development; call it once the nitro
  * instance exists.
  */
-export async function setupScanSuffixes (nuxt: Nuxt, nitroConfig: NitroConfig, keep?: (report: ReturnType<typeof describe>) => void): Promise<(nitro: Pick<Nitro, 'options' | 'hooks'>) => void> {
+export async function setupScanSuffixes (nuxt: Nuxt, nitroConfig: NitroConfig, keep: boolean): Promise<(nitro: Pick<Nitro, 'options' | 'hooks'>) => void> {
+  const parse = await loadParseScanPath()
+  if (!parse) {
+    return () => {}
+  }
+
   const rootDir = nitroConfig.rootDir || nuxt.options.rootDir
   const scanDirs = [...new Set([nitroConfig.serverDir, ...nitroConfig.scanDirs || []].filter((dir): dir is string => typeof dir === 'string').map(dir => resolve(rootDir, dir)))]
-  const scanOptions: ScanOptions = { ...nitroConfig, scanDirs }
-
-  let parsePromise: Promise<ParseScanPath | undefined> | undefined
-  const getParse = () => parsePromise ??= loadParseScanPath()
-
-  const candidates = collectSuffixedFiles(nuxt, scanOptions)
-  let rejected: RejectedScanPath[] = []
-  if (candidates.length > 0) {
-    const parse = await getParse()
-    if (!parse) {
-      return () => {}
-    }
-    rejected = findRejectedScanSuffixes(nuxt, scanOptions, parse, candidates)
-  }
+  const rejected = findRejectedScanSuffixes(nuxt, { ...nitroConfig, scanDirs }, parse)
   if (rejected.length > 0) {
     if (keep) {
       nitroConfig.scanSuffixes = [...new Set([...nitroConfig.scanSuffixes || [], ...rejected.map(entry => entry.suffix)])]
-      keep(describe(nuxt, rejected))
+      nitroBuildDiagnostics.NUXT_B9013(describe(nuxt, rejected))
     } else {
       nitroBuildDiagnostics.NUXT_B9014(describe(nuxt, rejected))
     }
@@ -214,10 +198,6 @@ export async function setupScanSuffixes (nuxt: Nuxt, nitroConfig: NitroConfig, k
       if (reported.has(path) || !hasSuffix(path)) {
         return
       }
-      const parse = await getParse()
-      if (!parse) {
-        return
-      }
       const file = toScannedFile(nuxt, nitro.options, path)
       const suffix = file && rejectedSuffix(parse, nitro.options.scanSuffixes, file)
       if (!suffix) {
@@ -229,7 +209,7 @@ export async function setupScanSuffixes (nuxt: Nuxt, nitroConfig: NitroConfig, k
         return
       }
       nitro.options.scanSuffixes.push(suffix)
-      keep(describe(nuxt, [{ path, suffix }]))
+      nitroBuildDiagnostics.NUXT_B9013(describe(nuxt, [{ path, suffix }]))
       // Nitro may have scanned the file before the suffix was added
       await nitro.hooks.callHook('build:reload')
     })

@@ -1,6 +1,4 @@
-import { withMatrix } from '../../matrix.ts'
-
-export default withMatrix({
+export default defineNuxtConfig({
   pages: false,
   devtools: { enabled: false },
   compatibilityDate: 'latest',

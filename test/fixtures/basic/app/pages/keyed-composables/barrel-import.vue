@@ -1,13 +1,11 @@
 <script setup lang="ts">
+// check that `useState` works when imported from barrel export `#app`
+// - this is only for backwards compat
 import { useState } from '#app'
-import { useState as useAppState } from 'nuxt/app'
-import { useState as useComposablesState } from '#app/composables'
 
-const first = useState(() => 'first')
-const second = useAppState(() => 'second')
-const third = useComposablesState(() => 'third')
+const state = useState()
 </script>
 
 <template>
-  <div>{{ `${first}:${second}:${third}` }}</div>
+  <div />
 </template>

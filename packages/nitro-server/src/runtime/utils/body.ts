@@ -5,8 +5,10 @@ const BUFFERED = Symbol.for('nuxt.bufferedRequestBody')
 const BODY_READ_METHODS = new Set(['arrayBuffer', 'blob', 'bytes', 'formData', 'json', 'text'])
 
 /**
- * Serve repeated whole-body reads (`text()`, `json()`, `readBody()`, etc.) from one buffered
- * copy, while passing raw `req.body` streams through unbuffered when read first.
+ * Serve every read of the event's body from one buffered copy, so that reading it through
+ * the web request and through `readBody()`, or from a middleware and then from the route
+ * handler, resolves the same bytes in either order. The bytes are read lazily and
+ * incrementally, only as far as a read of the body has requested them.
  */
 export function bufferRequestBody (event: H3Event): void {
   const request = event.req
@@ -16,72 +18,71 @@ export function bufferRequestBody (event: H3Event): void {
     return
   }
 
-  let buffered: Promise<ArrayBuffer> | undefined
-  let hasBody = false
+  const chunks: Uint8Array<ArrayBuffer>[] = []
+  let source: ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>> | undefined
+  let done = false
+  let pending: Promise<void> | undefined
 
-  const read = () => {
-    if (!buffered) {
-      if (request.bodyUsed || request.body?.locked) {
-        return request.arrayBuffer()
-      }
-      hasBody = request.body !== null
-      buffered = request.arrayBuffer()
+  const readChunk = () => (pending ??= (source ??= request.body?.getReader() ?? emptyReader()).read().then((result) => {
+    if (result.done) {
+      done = true
+    } else {
+      chunks.push(result.value)
     }
-    return buffered
+  }).finally(() => {
+    pending = undefined
+  }))
+
+  const copy = async () => {
+    while (!done) {
+      await readChunk()
+    }
+    return new Response(new Blob(chunks), { headers: request.headers })
   }
 
-  const copy = () => read().then(body => new Response(body, { headers: request.headers }))
+  const stream = () => {
+    let index = 0
+    return new ReadableStream<Uint8Array>({
+      async pull (controller) {
+        while (index >= chunks.length && !done) {
+          await readChunk()
+        }
+        if (index < chunks.length) {
+          controller.enqueue(chunks[index++]!.slice())
+        } else {
+          controller.close()
+        }
+      },
+    }, { highWaterMark: 0 })
+  }
 
-  const stream = () => new ReadableStream<Uint8Array>({
-    async pull (controller) {
-      const body = await read()
-      if (body.byteLength > 0) {
-        controller.enqueue(new Uint8Array(body.slice(0)))
-      }
-      controller.close()
-    },
-  }, { highWaterMark: 0 })
-
-  const proxied = new Proxy(request, {
+  ;(event as { req: H3Event['req'] }).req = new Proxy(request, {
     get (target, property) {
       if (property === BUFFERED) {
         return true
       }
       if (property === 'bodyUsed') {
-        return buffered ? false : target.bodyUsed
+        return false
       }
       if (property === 'body') {
-        if (!buffered) {
-          return target.body
-        }
-        return hasBody ? stream() : null
+        // `null` for a bodyless request; reading `body` is a read, so creating the stream here is fine
+        return target.body ? stream() : null
       }
       if (property === 'clone') {
-        return () => {
-          if (buffered) {
-            return proxied
-          }
-          if (target.bodyUsed || target.body?.locked) {
-            throw new TypeError('Request body is already used')
-          }
-          return target.clone()
-        }
+        return () => event.req
       }
       if (typeof property === 'string' && BODY_READ_METHODS.has(property)) {
         return () => copy().then(response => response[property as 'text']())
       }
       const value = Reflect.get(target, property, target)
-      if (typeof value !== 'function') {
-        return value
-      }
-      // Proxy invariant: a non-configurable, non-writable data property must be returned unchanged.
-      const descriptor = Reflect.getOwnPropertyDescriptor(target, property)
-      return descriptor && !descriptor.configurable && descriptor.writable === false ? value : value.bind(target)
+      return typeof value === 'function' ? value.bind(target) : value
     },
     has (target, property) {
       return property === BUFFERED || Reflect.has(target, property)
     },
-  })
+  }) as typeof event.req
+}
 
-  ;(event as { req: H3Event['req'] }).req = proxied
+function emptyReader (): ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>> {
+  return new ReadableStream<Uint8Array<ArrayBuffer>>({ start: controller => controller.close() }).getReader()
 }

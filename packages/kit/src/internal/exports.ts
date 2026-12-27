@@ -22,7 +22,7 @@ export async function resolveModuleExportNames (id: string, options: ResolveModu
   const parser = await loadParser()
 
   if ('resolveModuleExportNames' in parser) {
-    return parser.resolveModuleExportNames(id, options)
+    return parser.resolveModuleExportNames(id, options as Parameters<typeof parser.resolveModuleExportNames>[1])
   }
 
   const names = new Set<string>()

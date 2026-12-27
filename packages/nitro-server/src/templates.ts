@@ -48,11 +48,15 @@ declare module 'h3/rules' {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
+    /** @deprecated Use \`noScripts\` instead */
+    experimentalNoScripts?: boolean
   }
   interface RouteRules {
     ssr?: boolean
     streaming?: boolean
     noScripts?: boolean
+    /** @deprecated Use \`noScripts\` instead */
+    experimentalNoScripts?: boolean
     appMiddleware?: Record<string, boolean>
     appLayout?: string | false
   }

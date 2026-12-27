@@ -3,11 +3,14 @@ import { resolve as resolvePlatformPath } from 'node:path'
 import type { Nuxt } from '@nuxt/schema'
 import type { EnvironmentConfig, PostCSSPlugin, RsbuildConfig, RsbuildPlugins } from '@rsbuild/core'
 import { mergeRsbuildConfig } from '@rsbuild/core'
-import { resolveAllowedHosts, resolveAppEntry, resolvePostcssPlugins } from '@nuxt/kit/internal'
+import { resolvePostcssPlugins } from '@nuxt/kit/internal'
+import { pluginVue } from '@rsbuild/plugin-vue'
+import { defu } from 'defu'
 import { basename, resolve } from 'pathe'
 import { joinURL, withoutLeadingSlash } from 'ufo'
 import { defineEnv } from 'unenv'
 
+import { resolveAllowedHosts } from '../../webpack/src/utils/same-origin.ts'
 import { getDevtool, getNuxtDefines, getTranspilePatterns, resolveVueRouterAlias } from '../../webpack/src/utils/options.ts'
 import { createServerExternals } from '../../webpack/src/utils/server-externals.ts'
 import { getHMRPath } from './dev-server.ts'
@@ -16,18 +19,17 @@ import { NuxtHooksPlugin } from './plugins/hooks.ts'
 import { resolvePreprocessorPlugins, resolveRsdoctorPlugin, resolveTypeCheckPlugin } from './plugins/optional.ts'
 import { ServerPlugin } from './plugins/server.ts'
 import { SSRStylesPlugin } from './plugins/ssr-styles.ts'
+import { VueSSRPlugin } from './plugins/vue.ts'
 import { TildeAliasPostcssPlugin } from './utils/postcss.ts'
-import { resolveVueIntegration } from './vue.ts'
 
 /**
  * Translate Nuxt options into an Rsbuild configuration, with a `client` and
  * (when SSR is enabled) an `ssr` environment.
  */
 export async function resolveRsbuildConfig (nuxt: Nuxt): Promise<RsbuildConfig> {
-  const { vue: vueOptions, ...userConfig } = nuxt.options.rsbuild
-  const vue = resolveVueIntegration(nuxt, vueOptions)
+  const { vue: vuePluginOptions, ...userConfig } = nuxt.options.rsbuild
 
-  const entry = resolveAppEntry(nuxt)
+  const entry = resolve(nuxt.options.appDir, nuxt.options.experimental.asyncEntry ? 'entry.async' : 'entry')
   const assetPrefix = joinURL(nuxt.options.app.baseURL, nuxt.options.app.buildAssetsDir)
   const [postcssPlugins, preprocessorPlugins, typeCheck, rsdoctorPlugin] = await Promise.all([
     resolvePostcssPlugins<PostCSSPlugin>(nuxt),
@@ -37,7 +39,18 @@ export async function resolveRsbuildConfig (nuxt: Nuxt): Promise<RsbuildConfig> 
   ])
 
   const plugins: RsbuildPlugins = [
-    ...vue.plugins,
+    pluginVue({
+      ...vuePluginOptions,
+      vueLoaderOptions: defu(vuePluginOptions?.vueLoaderOptions, {
+        compilerOptions: nuxt.options.vue.compilerOptions,
+        transformAssetUrls: nuxt.options.vue.transformAssetUrls,
+        propsDestructure: nuxt.options.vue.propsDestructure,
+        // request SFC blocks with `?vue&type=` queries in both environments (as with vue-loader), which
+        // the transforms of Nuxt rely on to process them in the same way in the client and server builds
+        experimentalInlineMatchResource: false,
+      }),
+    }),
+    VueSSRPlugin(nuxt),
     DynamicBasePlugin(),
     ServerPlugin(nuxt),
     SSRStylesPlugin(nuxt),
@@ -133,14 +146,14 @@ export async function resolveRsbuildConfig (nuxt: Nuxt): Promise<RsbuildConfig> 
     },
     environments: {
       client: {
-        ...clientEnvironment(nuxt, { entry, assetPrefix, define: vue.define }),
+        ...clientEnvironment(nuxt, { entry, assetPrefix }),
         // type checking runs once, in the server build when SSR is enabled
         plugins: [!nuxt.options.ssr && typeCheck?.plugin],
       },
       ...nuxt.options.ssr
         ? {
             ssr: {
-              ...serverEnvironment(nuxt, { entry, assetPrefix, define: vue.define }),
+              ...serverEnvironment(nuxt, { entry, assetPrefix }),
               plugins: [typeCheck?.plugin],
             },
           }
@@ -154,11 +167,9 @@ export async function resolveRsbuildConfig (nuxt: Nuxt): Promise<RsbuildConfig> 
 interface EnvironmentOptions {
   entry: string
   assetPrefix: string
-  /** Constants replaced in the build, after those of Nuxt. */
-  define: Record<string, boolean>
 }
 
-function clientEnvironment (nuxt: Nuxt, { entry, assetPrefix, define }: EnvironmentOptions): EnvironmentConfig {
+function clientEnvironment (nuxt: Nuxt, { entry, assetPrefix }: EnvironmentOptions): EnvironmentConfig {
   const sourcemap = nuxt.options.sourcemap.client
   const nitroClientRuntime = resolve(nuxt.options.buildDir, 'nitro.client.mjs')
   const nodeCompat = nuxt.options.experimental.clientNodeCompat
@@ -169,8 +180,7 @@ function clientEnvironment (nuxt: Nuxt, { entry, assetPrefix, define }: Environm
         app: { import: [entry], html: false },
       },
       define: {
-        ...getNuxtDefines(nuxt, 'client'),
-        ...define,
+        ...getDefines(nuxt, 'client'),
         ...nodeCompat ? { global: 'globalThis' } : {},
       },
       // files outside of the project are only transpiled when they match `source.include`
@@ -180,6 +190,8 @@ function clientEnvironment (nuxt: Nuxt, { entry, assetPrefix, define }: Environm
       alias: {
         ...resolveVueRouterAlias(nuxt, false),
         'nitro/runtime-config': nitroClientRuntime,
+        // TODO: remove in v5
+        '#internal/nitro': nitroClientRuntime,
         'nitropack/runtime': nitroClientRuntime,
       },
     },
@@ -215,7 +227,7 @@ function clientEnvironment (nuxt: Nuxt, { entry, assetPrefix, define }: Environm
   }
 }
 
-function serverEnvironment (nuxt: Nuxt, { entry, assetPrefix, define }: EnvironmentOptions): EnvironmentConfig {
+function serverEnvironment (nuxt: Nuxt, { entry, assetPrefix }: EnvironmentOptions): EnvironmentConfig {
   const sourcemap = nuxt.options.sourcemap.server
 
   return {
@@ -223,7 +235,7 @@ function serverEnvironment (nuxt: Nuxt, { entry, assetPrefix, define }: Environm
       entry: {
         server: { import: [entry], html: false },
       },
-      define: { ...getNuxtDefines(nuxt, 'server'), ...define },
+      define: getDefines(nuxt, 'server'),
       include: getTranspilePatterns(nuxt, { isServer: true, isDev: nuxt.options.dev }),
     },
     resolve: {
@@ -265,4 +277,12 @@ const flatDistPath = {
   media: '',
   assets: '',
   wasm: '',
+}
+
+function getDefines (nuxt: Nuxt, name: 'client' | 'server') {
+  return {
+    ...getNuxtDefines(nuxt, name),
+    '__VUE_OPTIONS_API__': nuxt.options.vue.optionsApi,
+    '__VUE_PROD_HYDRATION_MISMATCH_DETAILS__': Boolean(nuxt.options.debug && nuxt.options.debug.hydration),
+  }
 }

@@ -1,12 +1,6 @@
 <template>
-  <main class="shared-a">
+  <main>
     shared a
-    <SharedBox class="shared-a-override" />
+    <SharedBox />
   </main>
 </template>
-
-<style scoped>
-.shared-a-override {
-  --inline-shared-a-token: shared-a;
-}
-</style>

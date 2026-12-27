@@ -1,11 +1,9 @@
-import { addBuildPlugin, addComponent, createResolver } from 'nuxt/kit'
+import { addBuildPlugin, addComponent } from 'nuxt/kit'
 import type { NuxtPage } from 'nuxt/schema'
 import { defu } from 'defu'
 import { createUnplugin } from 'unplugin'
 import { withoutLeadingSlash } from 'ufo'
-import { isNitropack, isNuxtPrepare, projectSuffix, withMatrix } from '../../matrix.ts'
-
-const { resolve } = createResolver(import.meta.url)
+import { isNuxtPrepare, projectSuffix, withMatrix } from '../../matrix.ts'
 
 export default withMatrix({
   ...(isNuxtPrepare ? {} : { buildDir: `.nuxt-${projectSuffix}` }),
@@ -114,7 +112,7 @@ export default withMatrix({
   app: {
     pageTransition: true,
     layoutTransition: true,
-    teleportAttrs: { id: 'nuxt-teleport' },
+    teleportId: 'nuxt-teleport',
     teleportTag: 'span',
     head: {
       charset: 'utf-8',
@@ -155,7 +153,7 @@ export default withMatrix({
     ],
   },
   optimization: {
-    keyedFunctions: [
+    keyedComposables: [
       {
         name: 'useCustomKeyedComposable',
         source: '~/other-composables-folder/custom-keyed-composable',
@@ -171,26 +169,17 @@ export default withMatrix({
     runtimeBaseURL: true,
     decorators: true,
     typedPages: true,
+    clientFallback: true,
     prerenderErrorPages: true,
     restoreState: true,
     clientNodeCompat: true,
-    componentIslands: true,
+    componentIslands: {
+      selectiveClient: 'deep',
+    },
     inlineRouteRules: true,
     prefetchPreloadTags: true,
   },
   nitro: {
-    ...isNitropack
-      ? {
-          // Nitro v3 only
-          ignore: ['api/native-fetch.ts'],
-          esbuild: { options: { target: 'es2022', jsx: 'automatic', jsxImportSource: 'vue' } },
-          plugins: [resolve('./nitro2/render-event.ts')],
-          handlers: [
-            { route: '/api/nitro2/platform-render', handler: resolve('./nitro2/platform-render.ts') },
-            { route: '/api/native-fetch', handler: resolve('./nitro2/native-fetch.ts') },
-          ],
-        }
-      : {},
     typescript: {
       tsConfig: { compilerOptions: { jsxImportSource: 'vue' } },
     },
@@ -210,9 +199,6 @@ export default withMatrix({
       '/redirect/catchall': { ssr: false },
       '/catchall/route-rules/**': { appLayout: 'custom', headers: { 'x-catchall-route-rules': 'applied' } },
       '/catchall/client-only/**': { ssr: false },
-      '/catchall/cached-client-only/**': { ssr: false, swr: 60 },
-      '/catchall/cached-client-only/page': { ssr: true },
-      '/catchall/client-only/prerendered': { ssr: true },
       '/route-rules/middleware': { appMiddleware: 'route-rules-middleware' },
       // Decoded key must still apply to the percent-encoded path generated for the page.
       '/route-rules/测试': { appMiddleware: 'route-rules-middleware' },
@@ -251,7 +237,6 @@ export default withMatrix({
         '/prefetch/hints/5',
         '/prefetch/hints/6',
         '/prerender/catchall/a/b',
-        '/catchall/client-only/prerendered',
         '/404.html',
       ],
     },

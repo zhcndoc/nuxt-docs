@@ -15,6 +15,7 @@
   },
   "devDependencies": {
     "@unocss/reset": "catalog:dev",
+    "@vue/shared": "catalog:build",
     "beasties": "catalog:dev",
     "cssnano": "catalog:build",
     "html-validate": "catalog:dev",
@@ -24,7 +25,6 @@
     "prettier": "catalog:dev",
     "tinyexec": "catalog:dev",
     "tinyglobby": "catalog:build",
-    "unhead": "catalog:app-runtime",
     "unocss": "catalog:dev",
     "vite": "catalog:vite"
   }

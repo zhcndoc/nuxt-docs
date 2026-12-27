@@ -1,1 +1,1 @@
-export * from './dist/app/index.mjs'
+export * from './dist/app/index.js'

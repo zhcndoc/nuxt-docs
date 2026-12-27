@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url'
 import { expect } from 'vitest'
 import type { Page } from 'playwright-core'
-import { parse, unflatten } from 'devalue'
+import { parse } from 'devalue'
 import { reactive, ref, shallowReactive, shallowRef } from 'vue'
 import { createError } from 'h3'
 import { buildNuxt, loadNuxt } from '@nuxt/kit'
@@ -9,9 +9,8 @@ import type { Nuxt, NuxtConfig } from 'nuxt/schema'
 import { getBrowser, setup, url, useTestContext } from '@nuxt/test-utils/e2e'
 import type { TestOptions } from '@nuxt/test-utils/e2e'
 import { isCI, isWindows } from 'std-env'
-import { defu } from 'defu'
 
-import { isDev, serverBuilderConfig } from './matrix'
+import { isDev } from './matrix'
 
 /** Absolute path of `test/fixtures/<name>`. */
 export function fixturePath (name: string) {
@@ -38,11 +37,11 @@ export async function setupFixture (fixture: string | URL, runs: boolean, option
 }
 
 /**
- * Build `rootDir` in-process with `overrides` on the server builder of the current run, and return
- * the Nuxt instance once it has closed. `beforeBuild` is called with the loaded instance before it builds.
+ * Build `rootDir` in-process with `overrides`, and return the Nuxt instance once it has closed.
+ * `beforeBuild` is called with the loaded instance before it builds.
  */
 export async function buildInProcess (rootDir: string, overrides: NuxtConfig = {}, beforeBuild?: (nuxt: Nuxt) => void) {
-  const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides: defu(overrides, serverBuilderConfig) })
+  const nuxt = await loadNuxt({ cwd: rootDir, ready: true, overrides })
   try {
     beforeBuild?.(nuxt)
     await buildNuxt(nuxt)
@@ -185,11 +184,6 @@ const revivers = {
 }
 export function parsePayload (payload: string) {
   return parse(payload || '', revivers)
-}
-/** Parse the contents of a `_payload.json`. */
-export function parsePayloadFile (contents: string) {
-  const { buildId, payload } = JSON.parse(contents)
-  return { ...unflatten(payload, revivers), buildId }
 }
 export function parseData (html: string) {
   const regexp = /<script type="application\/json" data-nuxt-data="[^"]+"(?<attrs>[^>]+)>(?<script>.*?)<\/script>/

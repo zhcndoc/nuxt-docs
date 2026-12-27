@@ -30,7 +30,10 @@ async function loadFixtureNuxt (overrides: Record<string, any> = {}) {
     overrides: {
       ...overrides,
       builder: {
-        bundle: () => Promise.resolve(),
+        bundle: () => {
+          nuxt.hooks.removeAllHooks()
+          return Promise.resolve()
+        },
       },
     },
   })
@@ -115,14 +118,7 @@ describe('imports preset resolution', () => {
   })
 
   it('warns when a preset `from` cannot be resolved', async () => {
-    const nuxt = await loadFixtureNuxt({
-      imports: {
-        presets: [
-          { from: 'nuxt/dist/composables/router', imports: ['NavigateToOptions'], type: true },
-          { from: '~/utils/missing', imports: ['missingUtil'] },
-        ],
-      },
-    })
+    const nuxt = await loadFixtureNuxt()
 
     await nuxt.ready()
     await buildNuxt(nuxt)

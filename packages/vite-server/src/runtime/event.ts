@@ -11,17 +11,5 @@ export function createRequestEvent (request: Request, context?: Record<string, u
     url: new URL(request.url),
     res: { headers: new Headers() },
     context: { ...context },
-  } as NuxtRequestEvent
-}
-
-const eventRouteRules = new WeakMap<object, Record<string, unknown>>()
-
-/** Record the route rules matched for the request of an event whose URL keeps the base URL. */
-export function setEventRouteRules (event: object, rules: Record<string, unknown>): void {
-  eventRouteRules.set(event, rules)
-}
-
-/** The route rules recorded for `event` with `setEventRouteRules()`. */
-export function getEventRouteRules (event: object): Record<string, unknown> | undefined {
-  return eventRouteRules.get(event)
+  } as unknown as NuxtRequestEvent
 }

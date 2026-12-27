@@ -1,14 +1,16 @@
-import { cloneVNode, createCommentVNode, createElementBlock, defineComponent, getCurrentInstance, h, onBeforeMount, onMounted, provide, shallowRef } from 'vue'
+import { cloneVNode, createCommentVNode, createElementBlock, defineComponent, getCurrentInstance, h, onMounted, provide, shallowRef } from 'vue'
 import type { Component, ComponentInternalInstance, ComponentOptions, DefineSetupFnComponent, FunctionalComponent, InjectionKey, RendererNode, Slot, SlotsType, VNode } from 'vue'
 import { isPromise } from '@vue/shared'
 import { useNuxtApp } from '../nuxt'
 import { renderDiagnostics } from '../diagnostics/render'
 import ServerPlaceholder from './server-placeholder'
-import { elToStaticVNode, isVaporSlot, sanitizeTag, wrapVaporComponent } from './utils'
+import { elToStaticVNode, isVaporSlot, sanitizeTag } from './utils'
 
-import { vapor } from '#build/nuxt.config.mjs'
+import { clientNodePlaceholder, vapor } from '#build/nuxt.config.mjs'
 
 export const clientOnlySymbol: InjectionKey<boolean> = Symbol.for('nuxt:client-only')
+
+const STATIC_DIV = '<div></div>'
 
 function isPlaceholderComment (el: RendererNode) {
   return el.nodeName === '#comment' && el.nodeValue === 'placeholder'
@@ -16,9 +18,9 @@ function isPlaceholderComment (el: RendererNode) {
 
 function createPlaceholder (el?: RendererNode | null) {
   if (el && !isPlaceholderComment(el)) {
-    return elToStaticVNode(el)
+    return elToStaticVNode(el, STATIC_DIV)
   }
-  return createCommentVNode('placeholder')
+  return clientNodePlaceholder ? createCommentVNode('placeholder') : h('div')
 }
 
 // Reuse the placeholder already rendered: a new static vnode would not carry the element in production.
@@ -99,12 +101,6 @@ export function createClientOnly<T extends ComponentOptions> (component: T): Com
     return cache.get(component)
   }
 
-  if (vapor && component.__vapor) {
-    const wrapper = createClientOnly(wrapVaporComponent(component))
-    cache.set(component, wrapper)
-    return wrapper
-  }
-
   const clone = { ...component }
 
   if (clone.render) {
@@ -120,32 +116,29 @@ export function createClientOnly<T extends ComponentOptions> (component: T): Com
     }
   } else {
     // handle runtime-compiler template
+    const placeholderTemplate = clientNodePlaceholder ? '<!--placeholder-->' : '<div></div>'
     clone.template &&= `
       <template v-if="mounted$">${component.template}</template>
-      <template v-else><!--placeholder--></template>
+      <template v-else>${placeholderTemplate}</template>
     `
   }
 
   clone.setup = (props, ctx) => {
     const nuxtApp = useNuxtApp()
     const mounted$ = shallowRef(nuxtApp.isHydrating === false)
-    const instance = getCurrentInstance() as ComponentInternalInstance & { inheritAttrs?: boolean }
-    instance._nuxtClientOnly = true
-    provide(clientOnlySymbol, true)
+    const instance = getCurrentInstance()!
 
     if (nuxtApp.isHydrating) {
-      let inheritAttrs: boolean | undefined
+      const attrs = { ...instance.attrs }
       // remove existing directives during hydration
       const directives = extractDirectives(instance)
       // prevent attrs inheritance since a staticVNode is rendered before hydration
-      // (`mixins` and `extends` are only resolved after setup)
-      onBeforeMount(() => {
-        inheritAttrs = instance.inheritAttrs
-        instance.inheritAttrs = false
-      })
+      for (const key in attrs) {
+        delete instance.attrs[key]
+      }
 
       onMounted(() => {
-        instance.inheritAttrs = inheritAttrs
+        Object.assign(instance.attrs, attrs)
         instance.vnode.dirs = directives
       })
     }

@@ -62,9 +62,7 @@ export default defineNuxtModule({
     })
 
     // a module that reads what the prerenderer stored and ships it to the server as an asset
-    nuxt.options.nitro.prerender ||= {}
-    nuxt.options.nitro.prerender.routes ||= []
-    nuxt.options.nitro.prerender.routes.push('/prerendered')
+    nuxt.options.routeRules = { ...nuxt.options.routeRules, '/prerendered': { prerender: true } }
     nuxt.hook('nitro:init', (nitro: any) => {
       nitro.hooks.hook('prerender:done', async () => {
         const routes = await nitro.storage.getItem('build:legacy-storage:prerendered.json')
